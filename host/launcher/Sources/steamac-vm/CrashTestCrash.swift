@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 
 /// `--sentry-test-crash MODE` (VM process): crash inside C / Metal / libkrun code, die by a signal
 /// (kill: SIGKILL, term: SIGTERM, no report), (shader) log a MoltenVK shader compile failure
