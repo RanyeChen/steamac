@@ -386,7 +386,7 @@ impl Worker {
             return self.fetch_again();
         };
         let cap = if target == self.a.png { IMAGE_MAX } else { TEXT_MAX };
-        let f = self.fetch.as_mut().unwrap();
+        let f = self.fetch.as_mut().expect("fetch in progress");
         f.deadline = Instant::now() + STALL;
         let Stage::Incr(_, buf) = &mut f.stage else { return Ok(()) };
         if r.value.is_empty() {
@@ -429,7 +429,7 @@ impl Worker {
     fn next_target(&mut self) -> Result<(), ConnectionError> {
         let Some(f) = self.fetch.as_mut() else { return Ok(()) };
         if f.queue.is_empty() {
-            let f = self.fetch.take().unwrap();
+            let f = self.fetch.take().expect("fetch in progress");
             if !f.discard {
                 if let Some(c) = capped(f.text, f.png, &self.name) {
                     let _ = self.tx.send(Ev::Guest(self.name.clone(), c));

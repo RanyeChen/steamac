@@ -61,7 +61,7 @@ impl Tailer {
                 Err(_) => return Vec::new(),
             }
         }
-        let file = self.file.as_mut().unwrap();
+        let file = self.file.as_mut().expect("log file open");
         if file.seek(SeekFrom::Start(self.offset)).is_err() {
             self.file = None;
             return Vec::new();

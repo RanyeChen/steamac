@@ -99,15 +99,15 @@ impl Focus {
         }
         let mut changed = force;
         loop {
-            match self.conn.as_ref().unwrap().conn.poll_for_event() {
+            match self.conn.as_ref().expect("X connection established").conn.poll_for_event() {
                 Ok(Some(Event::PropertyNotify(e))) => {
-                    let c = self.conn.as_ref().unwrap();
+                    let c = self.conn.as_ref().expect("X connection established");
                     if e.window == c.root && (e.atom == c.atom || e.atom == c.window_atom) {
                         changed = true;
                     }
                 }
                 Ok(Some(Event::ConfigureNotify(e))) => {
-                    let c = self.conn.as_ref().unwrap();
+                    let c = self.conn.as_ref().expect("X connection established");
                     if e.window == c.root || e.window == c.watched {
                         changed = true;
                     }

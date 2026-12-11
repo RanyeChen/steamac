@@ -127,8 +127,8 @@ impl Wl {
         if self.rx.len() < 8 {
             return None;
         }
-        let obj = u32::from_ne_bytes(self.rx[0..4].try_into().unwrap());
-        let w = u32::from_ne_bytes(self.rx[4..8].try_into().unwrap());
+        let obj = u32::from_ne_bytes(self.rx[0..4].try_into().expect("4-byte slice"));
+        let w = u32::from_ne_bytes(self.rx[4..8].try_into().expect("4-byte slice"));
         let size = (w >> 16) as usize;
         if size < 8 || self.rx.len() < size {
             return None;

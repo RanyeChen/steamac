@@ -251,7 +251,7 @@ impl Decoder {
             }
             let h = &self.buf[..HEADER];
             let kind = h[4];
-            let len = u32::from_le_bytes(h[12..16].try_into().unwrap()) as usize;
+            let len = u32::from_le_bytes(h[12..16].try_into().expect("4-byte slice")) as usize;
             if !(T_HELLO..=T_ACK).contains(&kind) || h[5] != 0 || h[6] != 0 || h[7] != 0 || len > MAX_PAYLOAD {
                 self.buf.drain(..1); // not a frame start: look for the next magic
                 continue;
@@ -259,7 +259,7 @@ impl Decoder {
             if self.buf.len() < HEADER + len {
                 return out;
             }
-            let seq = u32::from_le_bytes(h[8..12].try_into().unwrap());
+            let seq = u32::from_le_bytes(h[8..12].try_into().expect("4-byte slice"));
             let payload = self.buf[HEADER..HEADER + len].to_vec();
             self.buf.drain(..HEADER + len);
             out.push(Frame { kind, seq, payload });
@@ -468,7 +468,7 @@ impl Coordinator {
                 self.ack(f.seq, ACK_APPLIED);
             }
             T_ACK if f.payload.len() >= 5 => {
-                let seq = u32::from_le_bytes(f.payload[..4].try_into().unwrap());
+                let seq = u32::from_le_bytes(f.payload[..4].try_into().expect("4-byte payload"));
                 let what = match f.payload[4] {
                     ACK_APPLIED => "on the Mac's clipboard",
                     ACK_SAME => "already the Mac's clipboard",

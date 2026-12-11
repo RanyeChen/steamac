@@ -87,7 +87,7 @@ impl Ui {
                 None => return UiState::NoDisplay,
             }
         }
-        match query(self.conn.as_ref().unwrap(), &mut self.on_screen) {
+        match query(self.conn.as_ref().expect("X connection established"), &mut self.on_screen) {
             Some(s) => s,
             None => {
                 // Connection broke (Xwayland restarted with the session): reconnect later.

@@ -101,7 +101,7 @@ fn runtime() -> PathBuf {
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let parent = path.parent().unwrap();
+    let parent = path.parent().expect("file path has a parent");
     std::fs::create_dir_all(parent)?;
     let tmp = parent.join(format!(".game-profiles-{}.tmp", std::process::id()));
     let result = (|| {
@@ -139,7 +139,7 @@ fn persist(bytes: &[u8], home: &Path, runtime: &Path) -> io::Result<()> {
 fn detached(program: &str, args: &[&str]) -> io::Result<()> {
     // Inherit the session manager's DISPLAY and runtime directory, never a shell.
     let mut command = Command::new(program);
-    command.args(args).env("XDG_RUNTIME_DIR", runtime().parent().unwrap())
+    command.args(args).env("XDG_RUNTIME_DIR", runtime().parent().expect("runtime dir has a parent"))
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     unsafe { command.pre_exec(|| {
         if libc::setsid() < 0 { return Err(io::Error::last_os_error()); }
