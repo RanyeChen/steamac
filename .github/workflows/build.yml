@@ -1,0 +1,37 @@
+name: Full Build
+
+# 重型构建（编译 MoltenVK/KosmicKrisp/libkrun/内核/Mesa/磁盘），耗时较长，仅手动触发。
+# 前置条件：runner 已安装 Xcode 26+、Homebrew、rustup，以及支持 linux/arm64 特权容器的 Docker。
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Build target
+        type: choice
+        default: host
+        options:
+          - host
+          - guest
+          - all
+          - dxmt
+
+jobs:
+  build:
+    name: Build (${{ github.event.inputs.target }})
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -switch /Applications/Xcode.app
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          rustc --version || true
+          docker version || true
+
+      - name: Run build
+        run: ./build.sh ${{ github.event.inputs.target }}

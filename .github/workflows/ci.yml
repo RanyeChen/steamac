@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 同一 ref 的并发任务只保留最新一次，节省 runner 时间
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 静态检查：SwiftLint（基线模式，只拦截新增违规）+ ShellCheck（错误级）
+  lint:
+    name: Lint (SwiftLint & ShellCheck)
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install SwiftLint and ShellCheck
+        run: brew install swiftlint shellcheck
+
+      - name: SwiftLint
+        run: swiftlint lint --baseline .swiftlint-baseline.json
+
+      - name: ShellCheck
+        run: |
+          files=$(sh scripts/collect-shell-files.sh | sort -u)
+          shellcheck -x -P . -e SC2034 -S error $files
+
+  # 游戏统计后端（Cloudflare Worker）单元测试
+  service-tests:
+    name: Game Stats Service Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/game-stats
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: services/game-stats/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test

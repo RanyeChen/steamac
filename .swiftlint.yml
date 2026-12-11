@@ -1,0 +1,105 @@
+# SwiftLint 配置 —— FX Steam Launcher
+# 设计原则：先启用高价值、低噪音的规则保护存量代码；逐步收紧。
+# 第三方拉取源码与构建产物不参与检查。
+
+included:
+  - host/launcher/Sources
+  - scripts/test
+
+excluded:
+  - host/launcher/Sources/CZstd/zstd
+  - host/launcher/Sources/CEnet/enet
+  - host/launcher/Sources/CNanors/nanors
+  - host/launcher/Sources/CLaunchLogo
+  - work
+  - build
+
+# 统一使用 Apple 官方输出风格，关闭与项目惯例冲突的选项
+opt_in_rules:
+  - empty_count
+  - explicit_init
+  - first_where
+  - sorted_first_last
+  - contains_over_filter_count
+  - contains_over_first_not_nil
+  - discouraged_object_literal
+  - duplicate_enum_cases
+  - fallthrough
+  - fatal_error_message
+  - identical_operands
+  - implicitly_unwrapped_optional
+  - last_where
+  - legacy_random
+  - modifier_order
+  - operator_usage_whitespace
+  - overridden_super_call
+  - redundant_nil_coalescing
+  - single_test_class
+  - toggle_bool
+  - unavailable_function
+  - unneeded_parentheses_in_closure_argument
+  - vertical_whitespace_closing_braces
+  - yoda_condition
+
+# unused_declaration 属于 analyzer 规则，需 swiftlint analyze 才生效
+analyzer_rules:
+  - unused_declaration
+
+disabled_rules:
+  - trailing_comma          # 现有集合/参数大量不带尾逗号
+  - multiple_closures_with_trailing_closure
+  - generic_type_name
+  - type_name
+  - force_unwrapping        # 存量约 250 处，多为 AppKit 桥接，单独立项治理
+  - statement_position      # 纯风格（else 换行），存量 66 处
+  - large_tuple             # 存量 46 处，C 桥接元组较多
+
+line_length:
+  warning: 160
+  error: 240
+  ignores_comments: true
+  ignores_urls: true
+  ignores_function_declarations: true
+  ignores_interpolated_strings: true
+
+file_length:
+  warning: 800
+  error: 1500
+
+function_body_length:
+  warning: 120
+  error: 250
+
+type_body_length:
+  warning: 500
+  error: 900
+
+cyclomatic_complexity:
+  warning: 15
+  error: 25
+
+nesting:
+  type_level:
+    warning: 4
+  function_level:
+    warning: 6
+
+identifier_name:
+  min_length: 1
+  max_length:
+    warning: 60
+    error: 100
+  excluded:
+    - id
+    - x
+    - y
+    - x0
+    - y0
+    - x1
+    - y1
+    - s
+    - p
+    - v
+    - f
+
+reporter: xcode
