@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # SPDX-License-Identifier: MIT
 # Derived from Valve Corporation's deckard-steamvr-session (MIT)
 # steamac: replaces the Frame's /usr/share/deckard/mesavars.sh

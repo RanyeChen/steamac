@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared by build-aarch64.sh and build-x86.sh (bash). Source tree: /src/mesa (read-only);
 # backported fixes: /patches (guest/mesa/patches, applied to a copy for both builds).
 

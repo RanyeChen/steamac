@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Helpers shared by the in-container steps (sourced).
 
 # newloop [losetup options] FILE -> prints /dev/loopN
