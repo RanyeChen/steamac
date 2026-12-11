@@ -558,7 +558,7 @@ final class SleepPort {
                 }
             }
         }
-        t.name = "fx.sleep"
+        t.name = SleepPort.name
         t.start()
     }
 }

@@ -621,7 +621,7 @@ final class ProgressPort {
                 }
             }
         }
-        t.name = "fx.progress"
+        t.name = ProgressPort.name
         t.start()
     }
 }
