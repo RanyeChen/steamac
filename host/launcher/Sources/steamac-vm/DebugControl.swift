@@ -115,26 +115,48 @@ enum DebugControl {
         let p = cmd.split(separator: " ", maxSplits: 1).map(String.init)
         let args = p.count > 1 ? p[1].split(separator: " ").map(String.init) : []
         log("control: \(cmd)")
-        switch p[0] {
+        let name = p[0]
+        let rest = p.count > 1 ? p[1] : ""
+        if handlePointer(name, args, wc) { return }
+        if handleKeys(name, args, wc) { return }
+        if handleWindow(name, args, wc) { return }
+        if handleGuest(name, rest, args, progress, dump) { return }
+        if handleSettings(name, args) { return }
+        if handleLifecycle(name, args, wc) { return }
+        handleServices(name, args)
+    }
+
+    /// Synthetic pointer input, in window coordinates (0..1 of the picture).
+    private static func handlePointer(_ name: String, _ args: [String], _ wc: WindowController) -> Bool {
+        switch name {
         case "move":
-            guard args.count == 2, let ux = Double(args[0]), let uy = Double(args[1]) else { break }
+            guard args.count == 2, let ux = Double(args[0]), let uy = Double(args[1]) else { return true }
             lastPoint = windowPoint(ux, uy, wc)
             if let e = mouseEvent(.mouseMoved, wc) { NSApp.sendEvent(e) }
         case "button":
-            guard args.count == 2 else { break }
+            guard args.count == 2 else { return true }
             buttonEvent(args[0], down: args[1] == "down", wc)
         case "click":
             buttonEvent(args.first ?? "left", down: true, wc)
             buttonEvent(args.first ?? "left", down: false, wc)
         case "wheel":
-            guard let n = Double(args.first ?? "") else { break }
+            guard let n = Double(args.first ?? "") else { return true }
             if let e = mouseEvent(.mouseMoved, wc) { NSApp.sendEvent(e) }
             wc.sendWheel(hiResY: n * 120, hiResX: 0)
         case "rel":
-            guard args.count == 2, let dx = Double(args[0]), let dy = Double(args[1]) else { break }
+            guard args.count == 2, let dx = Double(args[0]), let dy = Double(args[1]) else { return true }
             wc.moveRelative(dx: dx, dy: dy)
-        case "key":   // key KEYCODE [ctrl+cmd+opt+shift]
-            guard let code = UInt16(args.first ?? "") else { break }
+        default: return false
+        }
+        return true
+    }
+
+    /// key KEYCODE [ctrl+cmd+opt+shift], and chord KEYCODE [modifier...] which holds each modifier
+    /// down (flagsChanged) around the key press.
+    private static func handleKeys(_ name: String, _ args: [String], _ wc: WindowController) -> Bool {
+        switch name {
+        case "key":
+            guard let code = UInt16(args.first ?? "") else { return true }
             var mods: NSEvent.ModifierFlags = []
             for m in (args.count > 1 ? args[1] : "").split(separator: "+") {
                 switch m {
@@ -153,7 +175,7 @@ enum DebugControl {
                 }
             }
         case "chord":
-            guard let code = UInt16(args.first ?? "") else { break }
+            guard let code = UInt16(args.first ?? "") else { return true }
             let table: [String: (Int, NSEvent.ModifierFlags)] = [
                 "ctrl": (kVK_Control, .control), "shift": (kVK_Shift, .shift), "opt": (kVK_Option, .option), "cmd": (kVK_Command, .command),
             ]
@@ -177,39 +199,75 @@ enum DebugControl {
                 flags &= ~(f.rawValue | (Keymap.modifierMask(UInt16(key)) ?? 0))
                 send(.flagsChanged, key, flags)
             }
+        default: return false
+        }
+        return true
+    }
+
+    /// Pointer grab, mouse-menu toggles and plain window commands.
+    private static func handleWindow(_ name: String, _ args: [String], _ wc: WindowController) -> Bool {
+        switch name {
         case "grab": wc.grabPointer()
         case "menu":   // menu game | menu global: toggle like the Mouse menu items
             if args.first == "game" { wc.toggleGameAutoCapture(nil) } else { wc.toggleGlobalAutoCapture(nil) }
         case "release": wc.releasePointer()
-        case "guest": progress.guestLine(p.count > 1 ? p[1] : "")
+        case "close": wc.window.performClose(nil)
+        case "activate": NSApp.activate(ignoringOtherApps: true)
+        default: return false
+        }
+        return true
+    }
+
+    /// Synthetic console input and a window capture.
+    private static func handleGuest(_ name: String, _ rest: String, _ args: [String], _ progress: BootProgress,
+                                    _ dump: (String) -> Void) -> Bool {
+        switch name {
+        case "guest": progress.guestLine(rest)
         case "dump": dump(args.first ?? "control-dump.png")
+        default: return false
+        }
+        return true
+    }
+
+    /// Settings window pages, snapshots and the remote-play pairing sheet.
+    private static func handleSettings(_ name: String, _ args: [String]) -> Bool {
+        switch name {
         case "settings":
-            guard let sw = settingsWindow else { break }
-            if args.first == "close" { sw.window.close(); break }
+            guard let sw = settingsWindow else { return true }
+            if args.first == "close" { sw.window.close(); return true }
             let tab = SettingsWindowController.Tab.allCases.first { $0.name == (args.first ?? "general") }
             sw.show(tab: tab ?? .general)
         case "settings-dump":
             guard let sw = settingsWindow, let rep = sw.snapshot(),
-                  let png = rep.representation(using: .png, properties: [:]) else { log("control: settings dump failed"); break }
+                  let png = rep.representation(using: .png, properties: [:]) else {
+                log("control: settings dump failed"); return true
+            }
             let out = args.first ?? "settings.png"
             do { try png.write(to: URL(fileURLWithPath: out)); log("control: settings window dumped to \(out)") }
             catch { log("control: settings dump failed: \(error)") }
-        case "restart": lifecycle.requestRestart()
         case "stream-pin":
             guard let request = settingsWindow?.context.streamHost?.pairing else {
-                log("stream: no pending pairing"); break
+                log("stream: no pending pairing"); return true
             }
             guard let pin = args.first, pin.utf8.count == 4,
                   pin.utf8.allSatisfy({ (48...57).contains($0) }) else {
-                log("stream: PIN must contain four digits"); break
+                log("stream: PIN must contain four digits"); return true
             }
             request.submit(pin: pin)
         case "stream-status":
             guard let host = settingsWindow?.context.streamHost else {
-                log("stream: unavailable outside the windowed VM process"); break
+                log("stream: unavailable outside the windowed VM process"); return true
             }
             log("stream: status=\(host.status) clients=\(host.clients.count) pairing=\(host.pairing?.clientName ?? "none")")
-        case "close": wc.window.performClose(nil)
+        default: return false
+        }
+        return true
+    }
+
+    /// Application-level commands: restart, sleep/wake, quit, the menu-bar item.
+    private static func handleLifecycle(_ name: String, _ args: [String], _ wc: WindowController) -> Bool {
+        switch name {
+        case "restart": lifecycle.requestRestart()
         case "suspend": if !(lifecycle.suspender?.suspended ?? true) { lifecycle.menuSuspend() }
         case "resume": lifecycle.suspender?.resume(origin: "control")
         case "reopen": _ = lifecycle.applicationShouldHandleReopen(NSApp, hasVisibleWindows: wc.window.isVisible)
@@ -222,33 +280,40 @@ enum DebugControl {
             else if args.first == "item" {
                 let title = args.dropFirst().joined(separator: " ")
                 guard let menu = lifecycle.suspender?.statusMenu, let i = menu.items.firstIndex(where: { $0.identifier?.rawValue == title }) else {
-                    log("control: no menu-bar item entry \"\(title)\""); break
+                    log("control: no menu-bar item entry \"\(title)\""); return true
                 }
                 menu.performActionForItem(at: i)
             }
-            else if args.first == "dump" { lifecycle.suspender?.dumpStatusItem(to: args.dropFirst().first ?? "status-item.png") }
             // Async: the menu tracks in a modal loop.
+            else if args.first == "dump" { lifecycle.suspender?.dumpStatusItem(to: args.dropFirst().first ?? "status-item.png") }
             else { DispatchQueue.main.async { lifecycle.suspender?.statusButton?.performClick(nil) } }
-        case "activate": NSApp.activate(ignoringOtherApps: true)
+        default: return false
+        }
+        return true
+    }
+
+    /// Everything that reaches another subsystem, plus the unknown-command report.
+    private static func handleServices(_ name: String, _ args: [String]) {
+        switch name {
         case "keepalive": GamePause.keepaliveSuppressed = args.first == "off"
         case "set":
-            guard args.count >= 2 else { break }
+            guard args.count >= 2 else { return }
             let value = args.dropFirst().joined(separator: " ")
             if !LauncherSettings.shared.set(args[0], value) { log("control: set: unknown key or bad value") }
         case "report": MainActor.assumeIsolated { ReportControl.handle(args) }
         case "update": UpdateChecker.shared.control(args)
         case "stats": GameStatsStore.shared.control(args, tracker: gameStats)
         case "reclaim-memory":
-            guard let memoryReclaim else { log("control: no memory reclaim"); break }
+            guard let memoryReclaim else { log("control: no memory reclaim"); return }
             memoryReclaim.control()
         case "memory-pressure":
-            guard let memoryReclaim else { log("control: no memory reclaim"); break }
+            guard let memoryReclaim else { log("control: no memory reclaim"); return }
             guard let level = args.first, ["normal", "warning", "critical"].contains(level) else {
-                log("control: memory-pressure normal|warning|critical"); break
+                log("control: memory-pressure normal|warning|critical"); return
             }
             memoryReclaim.hostPressure(level)
         case "pad":
-            guard let gamepad else { log("control: no gamepad bridge (--no-gamepad)"); break }
+            guard let gamepad else { log("control: no gamepad bridge (--no-gamepad)"); return }
             gamepad.control(args)
         default: log("control: unknown command")
         }
