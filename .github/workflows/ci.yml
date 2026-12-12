@@ -112,13 +112,17 @@ jobs:
       # 三个库分步构建：libkrun 在加载期链接 epoxy 与 virglrenderer，顺序不能颠倒。
       # 每步日志单独落盘，失败时随 artifact 上传，便于定位是哪个库出问题。
       - name: Build libepoxy
+        env:
+          # libepoxy 自带的单测链接 GLX、需要显示器；这里只给 launcher 用，跳过。
+          STEAMAC_SKIP_LIB_TESTS: "1"
         run: ./scripts/ci-build-lib.sh libepoxy
 
       - name: Build virglrenderer
         env:
           # Vulkan 驱动只在运行时 dlopen；MoltenVK 的构建要 Xcode 的 Metal 工具链，
-          # runner 上不一定有，而 launcher 自测也用不到驱动。
+          # runner 上不一定有，而 launcher 自测也用不到驱动（venus_check 随之跳过）。
           STEAMAC_SKIP_VULKAN_DRIVER: "1"
+          STEAMAC_SKIP_LIB_TESTS: "1"
         run: ./scripts/ci-build-lib.sh virglrenderer
 
       - name: Build libkrun

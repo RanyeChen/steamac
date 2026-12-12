@@ -49,7 +49,13 @@ tar -xf "$archive" -C "$src" --strip-components=1
 meson setup "$build" "$src" --prefix="$out" --libdir=lib \
 	--buildtype=release --wrap-mode=nofallback
 ninja -C "$build"
-meson test -C "$build" --print-errorlogs
+# libepoxy's own unit tests link against GLX and need a display; a headless CI runner fails
+# at link time. They run in the developer build, not in the launcher-only CI job.
+if [ "${STEAMAC_SKIP_LIB_TESTS:-0}" = 1 ]; then
+	echo ">> skipping libepoxy unit tests (STEAMAC_SKIP_LIB_TESTS=1)"
+else
+	meson test -C "$build" --print-errorlogs
+fi
 DESTDIR="$stage" ninja -C "$build" install
 staged=$stage$out
 lib=$staged/lib/libepoxy.0.dylib

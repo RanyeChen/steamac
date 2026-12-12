@@ -132,6 +132,19 @@ for p in "$here"/patches/*.patch; do
 	git -C "$src" apply --whitespace=nowarn "$p"
 done
 
+# --- venus-protocol subproject
+# src/meson.build asks for dependency('venus-protocol', fallback: ['venus-protocol', ...]); the
+# wrap is a gitlab clone that meson performs by itself. On a CI runner that download sometimes
+# fails, and the only symptom is "Package venus-protocol was not found" in the pkg-config path.
+# Clone it up front so a network problem is reported where it happens, and forbid meson from
+# downloading anything of its own (--wrap-mode=nodownload below).
+if [ ! -d "$src/subprojects/venus-protocol-1.1.3" ]; then
+	echo ">> cloning venus-protocol v1.1.3"
+	git clone -q --depth 1 --branch v1.1.3 \
+		"${VENUS_PROTOCOL_REPO:-https://gitlab.freedesktop.org/virgl/venus-protocol.git}" \
+		"$src/subprojects/venus-protocol-1.1.3"
+fi
+
 # --- build-time python (src/gallium needs PyYAML, venus-protocol 1.1.3 needs Mako)
 if [ ! -x "$work/venv/bin/python3" ]; then
 	python3 -m venv "$work/venv"
@@ -140,7 +153,7 @@ fi
 
 rm -rf "$build" "$stage"
 PATH="$work/venv/bin:$PATH" meson setup "$build" "$src" \
-	--prefix="$out" --libdir=lib --buildtype=release \
+	--prefix="$out" --libdir=lib --buildtype=release --wrap-mode=nodownload \
 	-Dvenus=true -Dvulkan-dload=true \
 	-Drender-server-mode=thread -Drender-server-worker=thread \
 	-Dneptune=false -Dvtest=false -Dtests=false -Dvideo=false \
@@ -177,14 +190,19 @@ otool -L "$out/lib/libvirglrenderer.1.dylib"
 
 # --- standalone Venus check: renderer init, capset, context, host blob exported as shm fd,
 #     with every installed driver (MoltenVK by default, KosmicKrisp when built)
-check=$work/venus_check
-clang -std=c11 -Wall -Werror -o "$check" "$here/test/venus_check.c" \
-	-I"$out/include" -L"$out/lib" -lvirglrenderer -Wl,-rpath,"$out/lib"
-echo ">> venus_check: MoltenVK"
-"$check"
-if [ -f "$kk_lib" ]; then
-	echo ">> venus_check: KosmicKrisp"
-	VKR_VULKAN_DRIVER=@rpath/libvulkan_kosmickrisp.dylib "$check"
+#     Needs a real driver, so it is skipped when the driver was skipped (launcher-only CI).
+if [ "${STEAMAC_SKIP_VULKAN_DRIVER:-0}" = 1 ] || [ ! -f "$mvk_lib" ]; then
+	echo ">> skipping venus_check (no Vulkan driver built)"
+else
+	check=$work/venus_check
+	clang -std=c11 -Wall -Werror -o "$check" "$here/test/venus_check.c" \
+		-I"$out/include" -L"$out/lib" -lvirglrenderer -Wl,-rpath,"$out/lib"
+	echo ">> venus_check: MoltenVK"
+	"$check"
+	if [ -f "$kk_lib" ]; then
+		echo ">> venus_check: KosmicKrisp"
+		VKR_VULKAN_DRIVER=@rpath/libvulkan_kosmickrisp.dylib "$check"
+	fi
 fi
 echo ">> reply-resource (0022)"
 python3 "$here/test/reply-resource.py" "$build/src/libvirglrenderer.1.dylib"
