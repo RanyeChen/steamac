@@ -74,12 +74,29 @@ jobs:
           rustup default 1.90.0
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      # 三个库里 libkrun 在加载期链接 epoxy 与 virglrenderer，顺序不能颠倒。
-      - name: Build host libraries
+      # 三个库分步构建：libkrun 在加载期链接 epoxy 与 virglrenderer，顺序不能颠倒。
+      # 每步日志单独落盘，失败时随 artifact 上传，便于定位是哪个库出问题。
+      - name: Build libepoxy
         run: |
-          ./host/libepoxy/build.sh
-          ./host/virglrenderer/build.sh
-          ./host/libkrun/build.sh
+          mkdir -p work/ci-logs
+          set -o pipefail
+          ./host/libepoxy/build.sh 2>&1 | tee work/ci-logs/libepoxy.log
+
+      - name: Build virglrenderer
+        run: |
+          mkdir -p work/ci-logs
+          set -o pipefail
+          ./host/virglrenderer/build.sh 2>&1 | tee work/ci-logs/virglrenderer.log
+
+      # libkrun 自带的设备单测要真实 Vulkan 设备与 CoreAudio 硬件，launcher-only 的 CI 两样都没有；
+      # 这些测试留给 build.yml 的 Full Build。wmtr 的纯逻辑测试也一并跳过。
+      - name: Build libkrun
+        env:
+          STEAMAC_SKIP_DEVICE_TESTS: "1"
+        run: |
+          mkdir -p work/ci-logs
+          set -o pipefail
+          ./host/libkrun/build.sh 2>&1 | tee work/ci-logs/libkrun.log
 
       - name: Swift type check
         run: ./scripts/typecheck-host.sh
@@ -92,5 +109,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: host-selftest
-          path: work/selftest
+          path: |
+            work/selftest
+            work/ci-logs
           if-no-files-found: warn

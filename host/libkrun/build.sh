@@ -135,27 +135,33 @@ done
 	# shellcheck disable=SC2086
 	make $MAKE_FLAGS
 	make PREFIX="$out" libkrun.pc
-	# Unit tests of the patched virtio-gpu code (EDID/display resize, blob scanouts).
-	cd src/devices
-	RUSTFLAGS="-L native=$out/lib -C link-args=-Wl,-rpath,$out/lib" \
-		cargo test -q --features gpu --lib -- virtio::gpu
-	# Speaker detection/config consistency, PCM permutations, height routing and downmix.
-	RUSTFLAGS="-L native=$out/lib -C link-args=-Wl,-rpath,$out/lib" \
-		cargo test -q --features snd --test macos_audio
-	# Blocked capture setup must time out; late starts stop, and errors complete promptly.
-	RUSTFLAGS="-L native=$out/lib -C link-args=-Wl,-rpath,$out/lib" \
-		cargo test -q --features snd --test macos_capture
-	# A blocked control request is reported once while blocked, with its own step.
-	RUSTFLAGS="-L native=$out/lib -C link-args=-Wl,-rpath,$out/lib" \
-		cargo test -q --features snd --test macos_control_watchdog
-	# A missing proxy identifies connect (not bind), its endpoint path and errno.
-	RUSTFLAGS="-L native=$out/lib -C link-args=-Wl,-rpath,$out/lib" \
-		cargo test -q --features net --lib -- missing_proxy_reports_connect_operation_and_peer_path
-	# wmtr context type against a stand-in executor (fence order per ring, the WAITs of each
-	# EXECBUFFER, blob limits and detach/reuse/footprint, host ABI version, executor start and
-	# teardown, command checks).
-	cd ../rutabaga_gfx
-	cargo test -q --lib -- wmtr
+	# Device tests open a Vulkan device / CoreAudio hardware; a launcher-only CI run has neither,
+	# so it sets STEAMAC_SKIP_DEVICE_TESTS=1. Full Build (build.yml) leaves them on.
+	if [[ ${STEAMAC_SKIP_DEVICE_TESTS:-0} == 1 ]]; then
+		echo ">> skipping libkrun device tests (STEAMAC_SKIP_DEVICE_TESTS=1)"
+	else
+		# Unit tests of the patched virtio-gpu code (EDID/display resize, blob scanouts).
+		cd src/devices
+		RUSTFLAGS="-L native=$out/lib -C link-args=-Wl,-rpath,$out/lib" \
+			cargo test -q --features gpu --lib -- virtio::gpu
+		# Speaker detection/config consistency, PCM permutations, height routing and downmix.
+		RUSTFLAGS="-L native=$out/lib -C link-args=-Wl,-rpath,$out/lib" \
+			cargo test -q --features snd --test macos_audio
+		# Blocked capture setup must time out; late starts stop, and errors complete promptly.
+		RUSTFLAGS="-L native=$out/lib -C link-args=-Wl,-rpath,$out/lib" \
+			cargo test -q --features snd --test macos_capture
+		# A blocked control request is reported once while blocked, with its own step.
+		RUSTFLAGS="-L native=$out/lib -C link-args=-Wl,-rpath,$out/lib" \
+			cargo test -q --features snd --test macos_control_watchdog
+		# A missing proxy identifies connect (not bind), its endpoint path and errno.
+		RUSTFLAGS="-L native=$out/lib -C link-args=-Wl,-rpath,$out/lib" \
+			cargo test -q --features net --lib -- missing_proxy_reports_connect_operation_and_peer_path
+		# wmtr context type against a stand-in executor (fence order per ring, the WAITs of each
+		# EXECBUFFER, blob limits and detach/reuse/footprint, host ABI version, executor start and
+		# teardown, command checks).
+		cd ../rutabaga_gfx
+		cargo test -q --lib -- wmtr
+	fi
 )
 
 # --- install (temp file + rename for every output)
