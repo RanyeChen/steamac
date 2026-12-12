@@ -42,7 +42,7 @@ private final class StreamAudioRing {
     deinit { samples.deinitialize(count: capacity); samples.deallocate() }
 
     func push(_ source: UnsafePointer<Float>, frames: Int, rate: Int, positions sourcePositions: UnsafeBufferPointer<UInt8>) {
-        guard frames > 0, rate > 0, sourcePositions.count > 0, sourcePositions.count <= 12 else { return }
+        guard frames > 0, rate > 0, !sourcePositions.isEmpty, sourcePositions.count <= 12 else { return }
         lock.lock()
         defer { lock.unlock() }
         if self.rate != rate || !positions.elementsEqual(sourcePositions) {

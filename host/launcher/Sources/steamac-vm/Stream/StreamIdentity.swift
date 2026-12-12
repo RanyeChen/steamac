@@ -65,7 +65,10 @@ final class StreamIdentity {
         self.uniqueID = uniqueID
         certificateDER = certificate
         privateKey = key
-        tlsIdentity = identity as! SecIdentity
+        // SecPKCS12Import documents this item as a SecIdentity. A conditional downcast is rejected by
+        // the compiler (a CoreFoundation downcast cannot fail), so the forced cast is the only form
+        // available; a wrong type here means the import succeeded with a malformed item.
+        tlsIdentity = identity as! SecIdentity   // swiftlint:disable:this force_cast
         signature = try StreamDER.certificateSignature(certificate)
     }
 

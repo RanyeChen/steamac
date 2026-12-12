@@ -59,7 +59,7 @@ final class InputDevice {
         os_unfair_lock_lock(&lock)
         defer { os_unfair_lock_unlock(&lock) }
         guard active, count + events.count + 1 <= InputDevice.capacity else { return }
-        let wasEmpty = count == 0
+        let wasEmpty = count < 1
         for (type, code, value) in events {
             push(krun_input_event(type: type, code: code, value: UInt32(bitPattern: value)))
         }
@@ -89,14 +89,14 @@ final class InputDevice {
     fileprivate func nextEvent(_ out: UnsafeMutablePointer<krun_input_event>) -> Int32 {
         os_unfair_lock_lock(&lock)
         defer { os_unfair_lock_unlock(&lock) }
-        guard count > 0 else {
+        guard count >= 1 else {
             drainPipe()
             return 0
         }
         out.pointee = queue[head]
         head = (head + 1) % InputDevice.capacity
         count -= 1
-        if count == 0 { drainPipe() }
+        if count < 1 { drainPipe() }
         return 1
     }
 

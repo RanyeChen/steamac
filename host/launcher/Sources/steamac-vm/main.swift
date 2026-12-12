@@ -519,7 +519,9 @@ do {
         dispatchMain()
     }
 
-    let app = SteamacApplication.shared as! SteamacApplication
+    guard let app = NSApplication.shared as? SteamacApplication else {
+        fatal("NSApplication.shared is not SteamacApplication")
+    }
     app.setActivationPolicy(.regular)
     // Keeps the Mac awake while the VM runs (not while it is suspended: SuspendController).
     func beginVMActivity() -> NSObjectProtocol {
