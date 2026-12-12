@@ -55,6 +55,28 @@ jobs:
       - name: Run tests
         run: npm test
 
+  # Swift 类型检查：只要 libkrun 的头文件（同一套补丁）和三个 C 依赖的头，不编译任何宿主库。
+  # 与 host-selfcheck 分开，因为它不需要 Xcode 26+ 的 clang，也不受 venus-protocol 之类
+  # 上游 wrap 下载的影响，可以在每次 push 上稳定通过。
+  swift-typecheck:
+    name: Swift Type Check
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch C dependency sources
+        run: |
+          ./host/launcher/fetch-zstd.sh
+          ./host/launcher/fetch-enet.sh
+          ./host/launcher/fetch-nanors.sh
+
+      - name: Fetch libkrun headers
+        run: ./scripts/fetch-krun-headers.sh
+
+      - name: Type check
+        run: STEAMAC_HOST_OUT="$PWD/work/libkrun-headers" ./scripts/typecheck-host.sh
+
   # 宿主侧自检：Swift 类型检查 + launcher 内建自测（--selftest-*）。
   # Sentry/Sparkle 用 host/launcher/typecheck/stubs 的桩模块替换，不下载 xcframework；
   # 只构建 libepoxy/virglrenderer/libkrun 三个宿主库，不需要 Docker 和 SteamOS 镜像。
