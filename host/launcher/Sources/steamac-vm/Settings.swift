@@ -528,10 +528,21 @@ final class LauncherSettings: ObservableObject {
     /// property setters: persisted, live-applied). Returns false for an unknown key / bad value.
     func set(_ name: String, _ text: String) -> Bool {
         guard let key = Key(rawValue: name) else { return false }
-        let b = ["1", "true", "on", "yes"].contains(text.lowercased()) ? true
+        let b: Bool? = ["1", "true", "on", "yes"].contains(text.lowercased()) ? true
             : ["0", "false", "off", "no"].contains(text.lowercased()) ? false : nil
         let i = Int(text), d = Double(text)
-        switch key {
+        if let handled = applyOverlayBools(key, b) { return handled }
+        if let handled = applyReportBools(key, b) { return handled }
+        if let handled = applySessionBools(key, b) { return handled }
+        if let handled = applyNetworkBools(key, b) { return handled }
+        if let handled = applyEnums(key, text, i) { return handled }
+        if let handled = applyNumbers(key, i, d) { return handled }
+        return applyTexts(key, text) ?? false
+    }
+
+    /// One group of boolean settings; nil means the key belongs elsewhere.
+    private func applyOverlayBools(_ k: Key, _ b: Bool?) -> Bool? {
+        switch k {
         case .showOverlay: guard let b else { return false }; showOverlay = b
         case .showStallIndicator: guard let b else { return false }; showStallIndicator = b
         case .showShaderCompiles: guard let b else { return false }; showShaderCompiles = b
@@ -539,62 +550,113 @@ final class LauncherSettings: ObservableObject {
         case .shaderCompilesBackground: guard let b else { return false }; shaderCompilesBackground = b
         case .openFullscreen: guard let b else { return false }; openFullscreen = b
         case .perfStats: guard let b else { return false }; perfStats = b
+        case .followWindowSize: guard let b else { return false }; followWindowSize = b
+        case .retinaResolution: guard let b else { return false }; retinaResolution = b
+        case .metalHUD: guard let b else { return false }; metalHUD = b
+        case .superResolution: guard let b else { return false }; superResolution = b
+        default: return nil
+        }
+        return true
+    }
+
+    /// One group of boolean settings; nil means the key belongs elsewhere.
+    private func applyReportBools(_ k: Key, _ b: Bool?) -> Bool? {
+        switch k {
         case .sendCrashReports: guard let b else { return false }; sendCrashReports = b
-        case .muteInBackground: guard let b else { return false }; muteInBackground = b
-        case .pauseInBackground: guard let b else { return false }; pauseInBackground = b
         case .shareClipboard: guard let b else { return false }; shareClipboard = b
         case .shareConcealedClipboard: guard let b else { return false }; shareConcealedClipboard = b
-        case .closeAction: guard let v = CloseAction(rawValue: text) else { return false }; closeAction = v
         case .checkForUpdates: guard let b else { return false }; checkForUpdates = b
         case .shareGameStats: guard let b else { return false }; shareGameStats = b
+        default: return nil
+        }
+        return true
+    }
+
+    /// One group of boolean settings; nil means the key belongs elsewhere.
+    private func applySessionBools(_ k: Key, _ b: Bool?) -> Bool? {
+        switch k {
+        case .muteInBackground: guard let b else { return false }; muteInBackground = b
+        case .pauseInBackground: guard let b else { return false }; pauseInBackground = b
+        case .autoCaptureGames: guard let b else { return false }; autoCaptureGames = b
+        case .virtualPad: guard let b else { return false }; virtualPad = b
+        case .dualSensePassthrough: guard let b else { return false }; dualSensePassthrough = b
+        case .additionalPads: guard let b else { return false }; additionalPads = b
+        case .swapABXY: guard let b else { return false }; swapABXY = b
+        default: return nil
+        }
+        return true
+    }
+
+    /// One group of boolean settings; nil means the key belongs elsewhere.
+    private func applyNetworkBools(_ k: Key, _ b: Bool?) -> Bool? {
+        switch k {
         case .followMacTime: guard let b else { return false }; followMacTime = b
         case .followMacKeyboard: guard let b else { return false }; followMacKeyboard = b
+        case .soundEnabled: guard let b else { return false }; soundEnabled = b
+        case .soundMute: guard let b else { return false }; soundMute = b
+        case .sshEnabled: guard let b else { return false }; sshEnabled = b
+        case .network: guard let b else { return false }; network = b
+        case .lanRemotePlay: guard let b else { return false }; lanRemotePlay = b
+        case .streamingHost: guard let b else { return false }; streamingHost = b
+        case .sharedLibrary: guard let b else { return false }; sharedLibrary = b
+        case .wmtr: guard let b else { return false }; wmtr = b
+        default: return nil
+        }
+        return true
+    }
+
+    /// Settings stored as enum raw values, or strings that need validation.
+    private func applyEnums(_ k: Key, _ text: String, _ i: Int?) -> Bool? {
+        switch k {
+        case .closeAction: guard let v = CloseAction(rawValue: text) else { return false }; closeAction = v
         case .dpiSource: guard let v = DPISource(rawValue: text) else { return false }; dpiSource = v
-        case .fixedDPI: guard let i else { return false }; fixedDPI = i
-        case .fixedWidthMM: guard let i else { return false }; fixedWidthMM = i
-        case .fixedHeightMM: guard let i else { return false }; fixedHeightMM = i
-        case .refreshRate: guard let i else { return false }; refreshRate = i
-        case .followWindowSize: guard let b else { return false }; followWindowSize = b
-        case .windowWidth: guard let i else { return false }; windowWidth = i
-        case .windowHeight: guard let i else { return false }; windowHeight = i
         case .windowSizePreset:
             guard text == LauncherSettings.fitPreset || text == LauncherSettings.customPreset
                 || LauncherSettings.sizePresets.contains(where: { $0.id == text }) else { return false }
             windowSizePreset = text
-        case .retinaResolution: guard let b else { return false }; retinaResolution = b
-        case .metalHUD: guard let b else { return false }; metalHUD = b
-        case .superResolution: guard let b else { return false }; superResolution = b
-        case .autoCaptureGames: guard let b else { return false }; autoCaptureGames = b
-        case .gameNames: return false
-        case .virtualPad: guard let b else { return false }; virtualPad = b
         case .padType: guard let v = PadType(rawValue: text) else { return false }; padType = v
-        case .dualSensePassthrough: guard let b else { return false }; dualSensePassthrough = b
-        case .controllerID: controllerID = text
-        case .additionalPads: guard let b else { return false }; additionalPads = b
-        case .swapABXY: guard let b else { return false }; swapABXY = b
-        case .stickDeadzone: guard let i else { return false }; stickDeadzone = i
-        case .shaderCacheGiB: guard let i, ShaderStore.budgetChoices.contains(i) else { return false }; shaderCacheGiB = i
-        case .soundEnabled: guard let b else { return false }; soundEnabled = b
-        case .soundOutputUID: soundOutputUID = text == "default" ? "" : text
-        case .soundVolume: guard let d else { return false }; soundVolume = d
-        case .soundMute: guard let b else { return false }; soundMute = b
         case .soundLatency: guard let v = Latency(rawValue: text) else { return false }; soundLatency = v
         case .cpus: guard let n = text == "auto" ? 0 : i, n >= 0 else { return false }; cpus = n
         case .memMiB: guard let n = text == "auto" ? 0 : i, n >= 0 else { return false }; memMiB = n
-        case .sshEnabled: guard let b else { return false }; sshEnabled = b
-        case .sshPort: guard let i else { return false }; sshPort = i
-        case .network: guard let b else { return false }; network = b
-        case .lanRemotePlay: guard let b else { return false }; lanRemotePlay = b
-        case .streamingHost: guard let b else { return false }; streamingHost = b
-        case .diskImage: diskImage = text == "default" ? "" : text
-        case .sharedFolder: sharedFolder = text == "none" ? "" : text
         case .sharedMount: guard Options.isValidShareMount(text) else { return false }; sharedMount = text
-        case .sharedLibrary: guard let b else { return false }; sharedLibrary = b
         case .steamosBranch: guard DiskCreator.branches.contains(text) else { return false }; steamosBranch = text
         case .steamClient: guard let v = SteamClient(rawValue: text) else { return false }; steamClient = v
         case .vulkanDriver: guard let v = VulkanDriver(rawValue: text) else { return false }; vulkanDriver = v
-        case .wmtr: guard let b else { return false }; wmtr = b
+        default: return nil
+        }
+        return true
+    }
+
+    /// Numeric settings.
+    private func applyNumbers(_ k: Key, _ i: Int?, _ d: Double?) -> Bool? {
+        switch k {
+        case .fixedDPI: guard let i else { return false }; fixedDPI = i
+        case .fixedWidthMM: guard let i else { return false }; fixedWidthMM = i
+        case .fixedHeightMM: guard let i else { return false }; fixedHeightMM = i
+        case .refreshRate: guard let i else { return false }; refreshRate = i
+        case .windowWidth: guard let i else { return false }; windowWidth = i
+        case .windowHeight: guard let i else { return false }; windowHeight = i
+        case .stickDeadzone: guard let i else { return false }; stickDeadzone = i
+        case .shaderCacheGiB: guard let i, ShaderStore.budgetChoices.contains(i) else { return false }; shaderCacheGiB = i
+        case .soundVolume: guard let d else { return false }; soundVolume = d
+        case .sshPort: guard let i else { return false }; sshPort = i
+        default: return nil
+        }
+        return true
+    }
+
+    /// Free-form strings (paths, IDs), and keys that cannot be set from the control FIFO.
+    private func applyTexts(_ k: Key, _ text: String) -> Bool? {
+        switch k {
+        case .gameNames: return false
+        case .controllerID: controllerID = text
+        case .soundOutputUID: soundOutputUID = text == "default" ? "" : text
+        case .diskImage: diskImage = text == "default" ? "" : text
+        case .sharedFolder: sharedFolder = text == "none" ? "" : text
         case .wmtrLibrary: wmtrLibrary = text == "default" ? "" : text
+
+
+        default: return nil
         }
         return true
     }
