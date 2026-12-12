@@ -60,7 +60,9 @@ jobs:
   # 只构建 libepoxy/virglrenderer/libkrun 三个宿主库，不需要 Docker 和 SteamOS 镜像。
   host-selfcheck:
     name: Host Self-Check (typecheck & self-tests)
-    runs-on: macos-15
+    # virglrenderer 用 -Werror=enum-int-mismatch，Xcode 16 的 clang 不认识这个选项
+    # （macos-15 镜像默认就是 16）。项目本身要求 Xcode 26+（build.yml 注释）。
+    runs-on: macos-26
     timeout-minutes: 60
     # runner 上还在调通（virglrenderer 的 meson 配置在 macOS 15 / Xcode 16 runner 上失败）。
     # 失败不阻塞主线；调通后删掉这一行。
