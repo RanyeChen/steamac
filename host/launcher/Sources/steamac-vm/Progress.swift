@@ -228,10 +228,21 @@ final class BootProgress {
         let parts = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true).map(String.init)
         guard let verb = parts.first else { return }
         if state.stageId == "boot-failed", ["stage", "log", "ready", "provision"].contains(verb) { return }
+        if bootLine(verb, parts, line) { return }
+        if gameLine(verb, parts, line) { return }
+        if gameEventLine(verb, parts, line) { return }
+        if cursorLine(verb, parts, line) { return }
+        if cursorImageLine(verb, parts, line) { return }
+        if miscLine(verb, parts, line) { return }
+        // Unknown verbs are forwarded: the guest may speak a newer protocol.
+    }
+
+    /// Boot stages, console lines, readiness and the guest power-down.
+    private func bootLine(_ verb: String, _ parts: [String], _ line: String) -> Bool {
         switch verb {
         case "stage":
             guard parts.count >= 3, BootProgress.guestStages.contains(parts[1]), let pct = Int(parts[2]),
-                  state.phase == .boot else { return }
+                  state.phase == .boot else { return true }
             let text = parts.count > 3 ? parts[3] : state.logTitle
             set(stage: parts[1], title: text, localizedTitle: parts.count > 3 ? BootProgress.localizedGuestText(text) : state.title,
                 percent: Double(max(0, min(100, pct))), indeterminate: pct < 0,
@@ -242,13 +253,13 @@ final class BootProgress {
         case "config":
             configLine(parts.dropFirst().joined(separator: " "))
         case "log":
-            guard line.count > 4 else { return }
+            guard line.count > 4 else { return true }
             var s = state
             s.detail = String(line.dropFirst(4))
             s.logDetail = s.detail
             publish(s)
         case "ready":
-            guard state.phase == .boot else { return }
+            guard state.phase == .boot else { return true }
             var s = state
             s.phase = .running
             s.stageId = "ready"
@@ -261,79 +272,119 @@ final class BootProgress {
             publish(s)
             onReady?()
         case "shutdown":
-            guard parts.count >= 2 else { return }
+            guard parts.count >= 2 else { return true }
             beginShutdown(reboot: parts[1] == "reboot")
+        default: return false
+        }
+        return true
+    }
+
+    /// Focus changes and the focused game window.
+    private func gameLine(_ verb: String, _ parts: [String], _ line: String) -> Bool {
+        switch verb {
         case "focus":
-            guard parts.count >= 2 else { return }
+            guard parts.count >= 2 else { return true }
             let size = parts.count >= 3 ? BootProgress.pixelSize(parts[parts.count - 1]) : nil
             switch parts[1] {
             case "steam": onFocus?(.steam)
             // Bare `focus desktop`: the session ended.
             case "desktop": onFocus?(size != nil ? .desktop : .sessionEnded)
             case "game": onFocus?(.game(parts.count >= 3 ? (Int(parts[2]) ?? 0) : 0))
-            default: return
+            default: return true
             }
             onFocusSurface?(size)
         case "game-frozen", "game-thawed":
-            guard parts.count >= 2, let id = Int(parts[1]) else { return }
+            guard parts.count >= 2, let id = Int(parts[1]) else { return true }
             onGameFrozen?(id, verb == "game-frozen")
         case "game":   // game <appid> <name>: display name of a focused game (Settings > Mouse)
             guard parts.count >= 3, let id = Int(parts[1]), id > 0,
-                  let r = line.range(of: parts[1], range: line.index(line.startIndex, offsetBy: 4)..<line.endIndex) else { return }
+                  let r = line.range(of: parts[1], range: line.index(line.startIndex, offsetBy: 4)..<line.endIndex) else { return true }
             let name = line[r.upperBound...].trimmingCharacters(in: .whitespaces)
             if !name.isEmpty { onGameName?(id, name) }
-        case "alive":
-            guard parts.count >= 3, let ms = Int(parts[1]), let load = Double(parts[2]) else { return }
-            onAlive?(ms, load)
-        case "cursor-ready":
-            onCursorReport?(nil)
-            onCursorReady?()
-        case "cursor":
-            guard parts.count == 2, ["0", "1"].contains(parts[1]) else { return }
-            if parts[1] == "0" { onCursorReport?(nil) }
-            onCursorVisible?(parts[1] == "1")
-        case "cursor-image":
-            let f = line.split(separator: " ", omittingEmptySubsequences: true)
-            guard f.count == 6, let w = Int(f[1]), let h = Int(f[2]), let xhot = Int(f[3]), let yhot = Int(f[4]),
-                  w > 0, h > 0, w <= 256, h <= 256 else { return }
-            let (area, areaOverflow) = w.multipliedReportingOverflow(by: h)
-            let (bytes, bytesOverflow) = area.multipliedReportingOverflow(by: 4)
-            guard !areaOverflow, !bytesOverflow, let data = Data(base64Encoded: String(f[5])),
-                  data.count == bytes else { return }
-            onCursorImage?(w, h, xhot, yhot, data)
-        case "cursor-pos":
-            let f = line.split(separator: " ", omittingEmptySubsequences: true)
-            guard f.count == 5, let x = Int(f[1]), let y = Int(f[2]),
-                  let w = Int(f[3]), let h = Int(f[4]), w > 0, h > 0 else { return }
-            onCursorPosition?(x, y, w, h)
-        case "cursor-report":
-            let f = line.split(separator: " ", omittingEmptySubsequences: true)
-            guard f.count == 6, let appid = Int(f[1]), appid > 0, let x = Int16(f[2]), let y = Int16(f[3]),
-                  let w = UInt16(f[4]), let h = UInt16(f[5]), w > 0, h > 0 else { return }
-            onCursorReport?(GuestCursorReport(appid: appid, x: Int(x), y: Int(y), width: Int(w), height: Int(h)))
-        case "profiles-ok":
-            guard parts.count == 3, parts[1].count == 64,
-                  parts[1].allSatisfy({ $0.isHexDigit }), ["applied", "pending"].contains(parts[2]) else { return }
-            onProfilesOK?(parts[1], parts[2] == "pending")
+        default: return false
+        }
+        return true
+    }
+
+    /// Per-game events: start/exit/memory/Proton version, and the gfx backend.
+    private func gameEventLine(_ verb: String, _ parts: [String], _ line: String) -> Bool {
+        switch verb {
         case "game-gfx":
             guard parts.count == 3, let id = Int(parts[1]), id > 0,
-                  ["dxmt", "vulkan"].contains(parts[2]) else { return }
+                  ["dxmt", "vulkan"].contains(parts[2]) else { return true }
             onGameEvent?(.gfx(appid: id, gfx: parts[2]))
         case "game-start", "game-exit", "game-mem", "game-proton":
-            guard parts.count >= 2, let id = Int(parts[1]), id > 0 else { return }
+            guard parts.count >= 2, let id = Int(parts[1]), id > 0 else { return true }
             switch verb {
             case "game-start": onGameEvent?(.start(appid: id))
             case "game-exit": onGameEvent?(.exit(appid: id))
             case "game-mem":
-                guard parts.count >= 4, let anon = Int(parts[2]), let used = Int(parts[3]) else { return }
+                guard parts.count >= 4, let anon = Int(parts[2]), let used = Int(parts[3]) else { return true }
                 onGameEvent?(.memory(appid: id, anonKiB: anon, guestUsedKiB: used))
             default:
-                guard parts.count >= 3 else { return }
+                guard parts.count >= 3 else { return true }
                 onGameEvent?(.proton(appid: id, version: parts[2]))
             }
-        default:
-            break   // forward compatible
+        default: return false
         }
+        return true
+    }
+
+    /// Heartbeat and the guest cursor mode/position.
+    private func cursorLine(_ verb: String, _ parts: [String], _ line: String) -> Bool {
+        switch verb {
+        case "cursor-ready":
+            onCursorReport?(nil)
+            onCursorReady?()
+        case "cursor":
+            guard parts.count == 2, ["0", "1"].contains(parts[1]) else { return true }
+            if parts[1] == "0" { onCursorReport?(nil) }
+            onCursorVisible?(parts[1] == "1")
+        case "cursor-pos":
+            let f = line.split(separator: " ", omittingEmptySubsequences: true)
+            guard f.count == 5, let x = Int(f[1]), let y = Int(f[2]),
+                  let w = Int(f[3]), let h = Int(f[4]), w > 0, h > 0 else { return true }
+            onCursorPosition?(x, y, w, h)
+        default: return false
+        }
+        return true
+    }
+
+    /// Cursor bitmap and its report.
+    private func cursorImageLine(_ verb: String, _ parts: [String], _ line: String) -> Bool {
+        switch verb {
+        case "cursor-image":
+            let f = line.split(separator: " ", omittingEmptySubsequences: true)
+            guard f.count == 6, let w = Int(f[1]), let h = Int(f[2]), let xhot = Int(f[3]), let yhot = Int(f[4]),
+                  w > 0, h > 0, w <= 256, h <= 256 else { return true }
+            let (area, areaOverflow) = w.multipliedReportingOverflow(by: h)
+            let (bytes, bytesOverflow) = area.multipliedReportingOverflow(by: 4)
+            guard !areaOverflow, !bytesOverflow, let data = Data(base64Encoded: String(f[5])),
+                  data.count == bytes else { return true }
+            onCursorImage?(w, h, xhot, yhot, data)
+        case "cursor-report":
+            let f = line.split(separator: " ", omittingEmptySubsequences: true)
+            guard f.count == 6, let appid = Int(f[1]), appid > 0, let x = Int16(f[2]), let y = Int16(f[3]),
+                  let w = UInt16(f[4]), let h = UInt16(f[5]), w > 0, h > 0 else { return true }
+            onCursorReport?(GuestCursorReport(appid: appid, x: Int(x), y: Int(y), width: Int(w), height: Int(h)))
+        default: return false
+        }
+        return true
+    }
+
+    /// Write-profile result and the liveness beat.
+    private func miscLine(_ verb: String, _ parts: [String], _ line: String) -> Bool {
+        switch verb {
+        case "alive":
+            guard parts.count >= 3, let ms = Int(parts[1]), let load = Double(parts[2]) else { return true }
+            onAlive?(ms, load)
+        case "profiles-ok":
+            guard parts.count == 3, parts[1].count == 64,
+                  parts[1].allSatisfy({ $0.isHexDigit }), ["applied", "pending"].contains(parts[2]) else { return true }
+            onProfilesOK?(parts[1], parts[2] == "pending")
+        default: return false
+        }
+        return true
     }
 
     /// The launcher pressed the guest power key (window close, menu, signal).
