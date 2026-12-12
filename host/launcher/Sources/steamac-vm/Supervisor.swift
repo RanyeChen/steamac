@@ -170,40 +170,18 @@ enum Supervisor {
             }
             // No disk yet (app bundle first run): the VM process shows the first-run sheet instead.
             gvproxy = nil
-            if o.network && !o.needsDisk {
-                guard let bin = Gvproxy.locate(explicit: o.gvproxyPath) else {
-                    log("error: gvproxy not found (run host/launcher/fetch-gvproxy.sh, pass --gvproxy PATH, or --no-net)")
-                    cleanup()
-                    exit(1)
-                }
-                let g = Gvproxy(runDir: dir)
-                gvproxy = g
-                do {
-                    try g.start(binary: bin, sshPort: o.sshPort)
-                } catch {
-                    log("error: \(error)")
-                    cleanup()
-                    exit(1)
-                }
-                if o.lanRemotePlay {
-                    let relay = RemotePlayRelay(proxy: g)
-                    do {
-                        try relay.start()
-                        remotePlay = relay
-                    } catch {
-                        log("remote-play: disabled for this boot: \(error); port conflict or Local Network/firewall permission may block discovery")
-                    }
-                }
+            remotePlay = nil
+            do {
+                let net = try startNetwork(o, dir: dir)
+                gvproxy = net.proxy
+                remotePlay = net.relay
+            } catch {
+                log("error: \(error)")
+                cleanup()
+                exit(1)
             }
-            var env = ProcessInfo.processInfo.environment
-            env[childEnv] = "1"
-            env[runDirEnv] = dir
-            env[bootEnv] = String(boot)
-            env[netSockEnv] = gvproxy?.vfkitSocket
-            env[frameEnv] = frame
-            env[profileDriverEnv] = profileBoot?.driver
-            env[profileLaunchEnv] = profileBoot.map { String($0.appid) }
-            env[shrinkEnv] = shrinkBoot ? "1" : nil
+            var env = vmEnvironment(o, dir: dir, boot: boot, frame: frame, gvproxy: gvproxy,
+                                    profileBoot: profileBoot, shrinkBoot: shrinkBoot)
             let shrinkResult = shrinkResultMarker(dir)
             if shrinkBoot { try? FileManager.default.removeItem(atPath: shrinkResult) }
             CrashReporting.supervisorBoot(o, boot: boot, runDir: dir, env: &env)
@@ -224,45 +202,21 @@ enum Supervisor {
             // Do not take any reboot/update marker from the one-shot VM. Complete or safely
             // cancel the operation first. Unexpected termination leaves the on-disk journal.
             if shrinkBoot && status == 0 {
-                let result = try? String(contentsOfFile: shrinkResult, encoding: .utf8)
-                try? FileManager.default.removeItem(atPath: shrinkResult)
-                let failure = result.flatMap { $0.hasPrefix("failed ") ? String($0.dropFirst("failed ".count)) : nil }
-                let reason = failure.map(DiskShrinker.displayFailure)
-                do {
-                    if try DiskShrinker.finishGuestPass(disks: o.disks, checkedByGuest: result == "done", failure: failure) == .idle {
-                        let detail = reason.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "The shrink boot finished without fitting the filesystem to the chosen size. Check the log, free space inside SteamOS, or try again.")
-                        log("shrink-disk: \(detail); starting SteamOS with the original partition table")
-                        MainActor.assumeIsolated {
-                            AppBundle.alertIfLaunchedFromFinder("SteamOS disk could not be shrunk", detail)
-                        }
-                    }
-                } catch {
-                    let detail = [reason, error.localizedDescription].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-                    log("shrink-disk: \(detail)")
-                    MainActor.assumeIsolated {
-                        AppBundle.alertIfLaunchedFromFinder("SteamOS disk could not be shrunk", detail)
-                    }
+                if !finishShrinkBoot(o, dir: dir) {
                     cleanup()
                     exit(1)
                 }
                 boot += 1
                 continue
             }
-            let marker = rebootMarker(dir)
-            if FileManager.default.fileExists(atPath: updateMarker(dir)), FileManager.default.fileExists(atPath: marker) {
-                try? FileManager.default.removeItem(atPath: marker)
-                log("update: not booting again: the prepared update installs now that the launcher exits")
-            }
-            if !shrinkBoot, let contents = try? String(contentsOfFile: marker, encoding: .utf8) {
-                try? FileManager.default.removeItem(atPath: marker)
-                let text = contents.trimmingCharacters(in: .whitespacesAndNewlines)
-                if text == firstRunMarker {
-                    log("disk image chosen: starting the VM")
-                    continue
-                }
+            switch afterVMExit(dir: dir, boot: boot, shrinkBoot: shrinkBoot, status: status) {
+            case .none:
+                break
+            case .firstRun:
+                continue
+            case .reboot(let f):
                 boot += 1
-                frame = text
-                log("guest rebooted (VM exit status \(status)): starting boot #\(boot)")
+                frame = f
                 continue
             }
             // Unexpected exit (crash, error): offer Report a Problem before cleaning up (the
@@ -273,6 +227,112 @@ enum Supervisor {
             cleanup()
             exit(status)
         }
+    }
+
+    /// Environment for the one-shot VM process: who launched it, which boot this is, and the
+    /// per-boot hand-offs (network socket, frame capture, profile, shrink pass).
+    private static func vmEnvironment(_ o: Options, dir: String, boot: Int, frame: String?,
+                                      gvproxy: Gvproxy?, profileBoot: ProfileBoot?,
+                                      shrinkBoot: Bool) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        env[childEnv] = "1"
+        env[runDirEnv] = dir
+        env[bootEnv] = String(boot)
+        env[netSockEnv] = gvproxy?.vfkitSocket
+        env[frameEnv] = frame
+        env[profileDriverEnv] = profileBoot?.driver
+        env[profileLaunchEnv] = profileBoot.map { String($0.appid) }
+        env[shrinkEnv] = shrinkBoot ? "1" : nil
+        return env
+    }
+
+    /// gvproxy and the LAN remote-play relay for one boot. A missing gvproxy is fatal (the guest
+    /// is configured for a network it cannot get); the relay only warns, discovery is best-effort.
+    private struct StartedNetwork {
+        let proxy: Gvproxy?
+        let relay: RemotePlayRelay?
+    }
+
+    private enum NetworkError: Error, CustomStringConvertible {
+        case gvproxyMissing
+
+        var description: String {
+            "gvproxy not found (run host/launcher/fetch-gvproxy.sh, pass --gvproxy PATH, or --no-net)"
+        }
+    }
+
+    private static func startNetwork(_ o: Options, dir: String) throws -> StartedNetwork {
+        guard o.network, !o.needsDisk else { return StartedNetwork(proxy: nil, relay: nil) }
+        guard let bin = Gvproxy.locate(explicit: o.gvproxyPath) else { throw NetworkError.gvproxyMissing }
+        let g = Gvproxy(runDir: dir)
+        try g.start(binary: bin, sshPort: o.sshPort)
+        var relay: RemotePlayRelay?
+        if o.lanRemotePlay {
+            let r = RemotePlayRelay(proxy: g)
+            do {
+                try r.start()
+                relay = r
+            } catch {
+                log("remote-play: disabled for this boot: \(error); port conflict or Local Network/firewall permission may block discovery")
+            }
+        }
+        return StartedNetwork(proxy: g, relay: relay)
+    }
+
+    /// The shrink pass finished: complete or cancel it against the disks. False means the journal
+    /// cannot be resolved and the launcher has to stop.
+    private static func finishShrinkBoot(_ o: Options, dir: String) -> Bool {
+        let shrinkResult = shrinkResultMarker(dir)
+        let result = try? String(contentsOfFile: shrinkResult, encoding: .utf8)
+        try? FileManager.default.removeItem(atPath: shrinkResult)
+        let failure = result.flatMap { $0.hasPrefix("failed ") ? String($0.dropFirst("failed ".count)) : nil }
+        let reason = failure.map(DiskShrinker.displayFailure)
+        do {
+            if try DiskShrinker.finishGuestPass(disks: o.disks, checkedByGuest: result == "done", failure: failure) == .idle {
+                let detail = reason.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "The shrink boot finished without fitting the filesystem to the chosen size. Check the log, free space inside SteamOS, or try again.")
+                log("shrink-disk: \(detail); starting SteamOS with the original partition table")
+                MainActor.assumeIsolated {
+                    AppBundle.alertIfLaunchedFromFinder("SteamOS disk could not be shrunk", detail)
+                }
+            }
+        } catch {
+            let detail = [reason, error.localizedDescription].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+            log("shrink-disk: \(detail)")
+            MainActor.assumeIsolated {
+                AppBundle.alertIfLaunchedFromFinder("SteamOS disk could not be shrunk", detail)
+            }
+            return false
+        }
+        return true
+    }
+
+    private enum AfterExit {
+        case none
+        case firstRun
+        case reboot(frame: String)
+    }
+
+    /// What the VM left behind decides the next step: nothing (it crashed), the same boot again
+    /// (the first-run sheet picked a disk), or the next boot with the new frame name.
+    private static func afterVMExit(dir: String, boot: Int, shrinkBoot: Bool, status: Int32) -> AfterExit {
+        let marker = rebootMarker(dir)
+        if FileManager.default.fileExists(atPath: updateMarker(dir)),
+           FileManager.default.fileExists(atPath: marker) {
+            try? FileManager.default.removeItem(atPath: marker)
+            log("update: not booting again: the prepared update installs now that the launcher exits")
+            return .none
+        }
+        if !shrinkBoot, let contents = try? String(contentsOfFile: marker, encoding: .utf8) {
+            try? FileManager.default.removeItem(atPath: marker)
+            let text = contents.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text == firstRunMarker {
+                log("disk image chosen: starting the VM")
+                return .firstRun
+            }
+            log("guest rebooted (VM exit status \(status)): starting boot #\(boot)")
+            return .reboot(frame: text)
+        }
+        return .none
     }
 
     /// Reboot-marker contents written by the first-run sheet (not a reboot: boot number unchanged).
