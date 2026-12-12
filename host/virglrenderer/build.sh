@@ -92,7 +92,10 @@ if [ ! -f "$out/lib/libepoxy.0.dylib" ] || [ ! -f "$out/lib/pkgconfig/epoxy.pc" 
 fi
 export PKG_CONFIG_PATH="$out/lib/pkgconfig"
 export PKG_CONFIG_LIBDIR="$out/lib/pkgconfig" # native dependencies come from our source builds
-if [ ! -f "$mvk_lib" ]; then
+# The Vulkan driver is opened at run time (vulkan-dload, patch 0013), not linked, so building
+# virglrenderer alone needs no driver. MoltenVK's build does need Xcode's Metal toolchain
+# (xcrun --find metal), which a launcher-only CI runner may not have: STEAMAC_SKIP_VULKAN_DRIVER=1.
+if [ ! -f "$mvk_lib" ] && [ "${STEAMAC_SKIP_VULKAN_DRIVER:-0}" != 1 ]; then
 	"$root/host/moltenvk/build.sh"
 fi
 
