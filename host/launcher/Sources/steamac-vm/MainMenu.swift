@@ -2,27 +2,41 @@ import AppKit
 import Foundation
 
 enum MainMenu {
-    static func install(target: AnyObject, settings: Selector, report: Selector, checkForUpdates: Selector, restart: Selector,
-                        suspend: Selector, shutdown: Selector, forceQuit: Selector, fullscreen: Selector, grab: Selector,
-                        overlay: Selector, metalHUD: Selector) {
+    /// Every action the menus send, in one value: `install` stays a two-argument call, and a new
+    /// item cannot silently shift a dozen positional selectors.
+    struct Actions {
+        let settings: Selector
+        let report: Selector
+        let checkForUpdates: Selector
+        let restart: Selector
+        let suspend: Selector
+        let shutdown: Selector
+        let forceQuit: Selector
+        let fullscreen: Selector
+        let grab: Selector
+        let overlay: Selector
+        let metalHUD: Selector
+    }
+
+    static func install(target: AnyObject, actions: Actions) {
         let main = NSMenu()
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
         appItem.submenu = appMenu
         // Titled by the target's validateMenuItem ("Update Available: X.Y…" once one was found).
-        appMenu.addItem(item("Check for Updates…", checkForUpdates, target))
+        appMenu.addItem(item("Check for Updates…", actions.checkForUpdates, target))
         appMenu.addItem(.separator())
-        appMenu.addItem(item("Settings…", settings, target, key: ","))
-        appMenu.addItem(item("Report a Problem…", report, target))
+        appMenu.addItem(item("Settings…", actions.settings, target, key: ","))
+        appMenu.addItem(item("Report a Problem…", actions.report, target))
         appMenu.addItem(.separator())
         // Ctrl+Cmd+S also works while the VM window has the keyboard (WindowController.processKey).
-        let suspendItem = item(LocalizedStringResource("Suspend", comment: "App menu: freeze the VM in memory"), suspend, target, key: "s")
+        let suspendItem = item(LocalizedStringResource("Suspend", comment: "App menu: freeze the VM in memory"), actions.suspend, target, key: "s")
         suspendItem.keyEquivalentModifierMask = [.command, .control]
         appMenu.addItem(suspendItem)
-        appMenu.addItem(item("Restart VM", restart, target))
-        appMenu.addItem(item("Shut Down SteamOS", shutdown, target))
-        appMenu.addItem(item("Force Quit", forceQuit, target))
+        appMenu.addItem(item("Restart VM", actions.restart, target))
+        appMenu.addItem(item("Shut Down SteamOS", actions.shutdown, target))
+        appMenu.addItem(item("Force Quit", actions.forceQuit, target))
         appMenu.addItem(.separator())
         // Lifecycle.applicationShouldTerminate decides (shut down; asks first while suspended).
         // While the VM window has the keyboard, Cmd+Q goes to the guest like every key.
@@ -32,14 +46,14 @@ enum MainMenu {
         main.insertItem(viewItem, at: 2)
         let viewMenu = NSMenu(title: String(localized: "View", comment: "Menu for display controls"))
         viewItem.submenu = viewMenu
-        viewMenu.addItem(item("Toggle Full Screen (Ctrl+Cmd+F)", fullscreen, target))
-        viewMenu.addItem(item("Grab Pointer (Ctrl+Cmd+G; Ctrl+Option releases)", grab, target))
-        viewMenu.addItem(item("Show Boot Progress", overlay, target))
+        viewMenu.addItem(item("Toggle Full Screen (Ctrl+Cmd+F)", actions.fullscreen, target))
+        viewMenu.addItem(item("Grab Pointer (Ctrl+Cmd+G; Ctrl+Option releases)", actions.grab, target))
+        viewMenu.addItem(item("Show Boot Progress", actions.overlay, target))
         // Ticked by the target's validateMenuItem (follows Settings > Display and Ctrl+Cmd+P).
-        viewMenu.addItem(item("Show Metal Performance HUD (Ctrl+Cmd+P)", metalHUD, target))
-        adoptHUDMenuItems(target: target, metalHUD: metalHUD)
+        viewMenu.addItem(item("Show Metal Performance HUD (Ctrl+Cmd+P)", actions.metalHUD, target))
+        adoptHUDMenuItems(target: target, metalHUD: actions.metalHUD)
         let help = NSMenu(title: String(localized: "Help", comment: "Application help menu"))
-        help.addItem(item("Report a Problem…", report, target))
+        help.addItem(item("Report a Problem…", actions.report, target))
         let helpItem = NSMenuItem()
         helpItem.submenu = help
         main.addItem(helpItem)

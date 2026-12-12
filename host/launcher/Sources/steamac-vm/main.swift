@@ -688,12 +688,13 @@ do {
                            duration: 10)
     }
     MainActor.assumeIsolated { ReportControl.open = { openReport("control", on: wc.window) } }
-    MainMenu.install(target: lifecycle, settings: #selector(Lifecycle.menuSettings), report: #selector(Lifecycle.menuReport),
-                     checkForUpdates: #selector(Lifecycle.menuCheckForUpdates),
-                     restart: #selector(Lifecycle.menuRestart), suspend: #selector(Lifecycle.menuSuspend),
-                     shutdown: #selector(Lifecycle.menuShutdown), forceQuit: #selector(Lifecycle.menuForceQuit),
-                     fullscreen: #selector(Lifecycle.menuFullscreen), grab: #selector(Lifecycle.menuGrab),
-                     overlay: #selector(Lifecycle.menuOverlay), metalHUD: #selector(Lifecycle.menuMetalHUD))
+    MainMenu.install(target: lifecycle, actions: MainMenu.Actions(
+        settings: #selector(Lifecycle.menuSettings), report: #selector(Lifecycle.menuReport),
+        checkForUpdates: #selector(Lifecycle.menuCheckForUpdates),
+        restart: #selector(Lifecycle.menuRestart), suspend: #selector(Lifecycle.menuSuspend),
+        shutdown: #selector(Lifecycle.menuShutdown), forceQuit: #selector(Lifecycle.menuForceQuit),
+        fullscreen: #selector(Lifecycle.menuFullscreen), grab: #selector(Lifecycle.menuGrab),
+        overlay: #selector(Lifecycle.menuOverlay), metalHUD: #selector(Lifecycle.menuMetalHUD)))
     wc.installMouseMenu()
     log("input: mouse \(options.mouseMode.rawValue), \(settings.mouseSummary)")
     // Nothing reaches a paused VM; while SteamOS sleeps (window up) a button press wakes it.
