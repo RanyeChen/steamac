@@ -19,5 +19,11 @@ if [[ $status -ne 0 ]]; then
     tail=$(grep -iE 'error|failed|no such file|not found|cannot|undefined' "$log" | tail -4 | tr '\n' '|' | cut -c1-900) || true
     [[ -n ${tail:-} ]] || tail=$(tail -4 "$log" | tr '\n' '|' | cut -c1-900)
     echo "::error title=Build $lib failed::${tail}"
+    # meson writes the real reason (missing dependency, failed compiler probe) to its own log.
+    mlog=$(ls -t "$root"/work/build/*/build/meson-logs/meson-log.txt 2>/dev/null | head -1) || true
+    if [[ -n ${mlog:-} ]]; then
+        m=$(grep -nE 'ERROR|error:|not found' "$mlog" | tail -5 | tr '\n' '|' | cut -c1-900) || true
+        [[ -n ${m:-} ]] && echo "::error title=Build $lib (meson)::${m}"
+    fi
 fi
 exit "$status"
