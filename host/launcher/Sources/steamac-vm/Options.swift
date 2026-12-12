@@ -436,7 +436,19 @@ struct Options {
     /// Fill every value the command line did not set from the saved settings.
     mutating func applySettings(_ s: LauncherSettings) -> [LauncherSettings.Key: String] {
         var ov: [LauncherSettings.Key: String] = [:]
-        func given(_ flag: String) -> Bool { explicit.contains(flag) }
+        applySizing(s, to: &ov)
+        applyAccess(s, to: &ov)
+        applySession(s, to: &ov)
+        applySharing(s, to: &ov)
+        applyInputAndDisplay(s, to: &ov)
+        applyExtras(s, to: &ov)
+        return ov
+    }
+
+    private func given(_ flag: String) -> Bool { explicit.contains(flag) }
+
+    /// CPUs and memory: a flag wins, else the saved value, else the machine's own sizing.
+    private mutating func applySizing(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
         if given("--cpus") {
             ov[.cpus] = "--cpus \(cpus)"
             cpusSource = .flag
@@ -457,6 +469,10 @@ struct Options {
             memMiB = VMSizing.autoMemMiB(.current)
             memSource = .auto
         }
+    }
+
+    /// SSH, network and LAN remote play.
+    private mutating func applyAccess(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
         if given("--no-ssh") {
             ov[.sshEnabled] = "--no-ssh"
             ov[.sshPort] = "--no-ssh"
@@ -470,6 +486,10 @@ struct Options {
         if given("--lan-remote-play") || given("--no-lan-remote-play") {
             ov[.lanRemotePlay] = lanRemotePlay ? "--lan-remote-play" : "--no-lan-remote-play"
         } else { lanRemotePlay = s.lanRemotePlay }
+    }
+
+    /// Clock, Steam client, GPU backend and audio.
+    private mutating func applySession(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
         macTime = s.followMacTime
         if given("--steam-client") { ov[.steamClient] = "--steam-client \(steamClient.rawValue)" } else { steamClient = s.steamClient }
         if given("--vulkan-driver") { ov[.vulkanDriver] = "--vulkan-driver \(vulkanDriver.rawValue)" } else { vulkanDriver = s.vulkanDriver }
@@ -481,6 +501,10 @@ struct Options {
             wmtrLibrary = s.wmtr ? LauncherSettings.Wmtr.path(for: s.wmtrLibrary) : nil
         }
         if given("--no-sound") { ov[.soundEnabled] = "--no-sound" } else { sound = s.soundEnabled }
+    }
+
+    /// Shared folder, its mount point and whether the Steam library lives there.
+    private mutating func applySharing(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
         if given("--share") || given("--no-share") {
             ov[.sharedFolder] = share.map { "--share \($0)" } ?? "--no-share"
         } else {
@@ -505,6 +529,10 @@ struct Options {
         } else {
             shareLibrary = s.sharedLibrary
         }
+    }
+
+    /// Gamepad, refresh rate, guest display size and DPI.
+    private mutating func applyInputAndDisplay(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
         if given("--no-gamepad") { ov[.virtualPad] = "--no-gamepad" }
         if let padType { ov[.padType] = "--pad \(padType.rawValue)" }
         if given("--refresh") { ov[.refreshRate] = "--refresh \(refreshRate)" } else { refreshRate = min(240, max(24, s.refreshRate)) }
@@ -532,6 +560,10 @@ struct Options {
             case .mm: displayMM = (min(5000, max(10, s.fixedWidthMM)), min(5000, max(10, s.fixedHeightMM)))
             }
         }
+    }
+
+    /// Perf counters, fullscreen, crash reports and the first disk (the rest come from `resolve`).
+    private mutating func applyExtras(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
         if perfStats { ov[.perfStats] = explicit.contains("--perf-stats") ? "--perf-stats" : "STEAMAC_PERF_STATS=1" }
         else { perfStats = s.perfStats }
         fullscreen = s.openFullscreen
@@ -539,7 +571,6 @@ struct Options {
             ov[.sendCrashReports] = explicit.contains(CrashReporting.noFlag) ? CrashReporting.noFlag : "\(CrashReporting.disableEnv)=0"
         }
         if !disks.isEmpty { ov[.diskImage] = "--disk \(disks[0].path)" }
-        return ov
     }
 
     func validate() throws {
