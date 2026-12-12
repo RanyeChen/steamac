@@ -560,6 +560,9 @@ enum SettingsSelfTest {
         }
         DispatchQueue.main.async { app.activate(); next() }
         app.run()
-        exit(0)
+        // finish() is how this suite ends. Reaching here means the app run stopped early (a window
+        // closed, a step never fired), so an incomplete run must not be reported as a pass.
+        log("selftest-settings: app run ended before finish(), \(failures.count) failure(s) recorded")
+        exit(1)
     }
 }

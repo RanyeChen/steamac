@@ -54,3 +54,43 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+  # 宿主侧自检：Swift 类型检查 + launcher 内建自测（--selftest-*）。
+  # Sentry/Sparkle 用 host/launcher/typecheck/stubs 的桩模块替换，不下载 xcframework；
+  # 只构建 libepoxy/virglrenderer/libkrun 三个宿主库，不需要 Docker 和 SteamOS 镜像。
+  host-selfcheck:
+    name: Host Self-Check (typecheck & self-tests)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # libkrun 要求 rustc >= 1.87；runner 自带的 Rust 偏旧。
+      - name: Install Rust 1.90
+        run: |
+          brew install rustup
+          rustup toolchain install 1.90.0 --profile minimal
+          rustup default 1.90.0
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      # 三个库里 libkrun 在加载期链接 epoxy 与 virglrenderer，顺序不能颠倒。
+      - name: Build host libraries
+        run: |
+          ./host/libepoxy/build.sh
+          ./host/virglrenderer/build.sh
+          ./host/libkrun/build.sh
+
+      - name: Swift type check
+        run: ./scripts/typecheck-host.sh
+
+      - name: Launcher self-tests
+        run: ./scripts/selftest-host.sh
+
+      - name: Upload self-test logs and snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-selftest
+          path: work/selftest
+          if-no-files-found: warn
