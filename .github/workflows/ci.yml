@@ -75,7 +75,15 @@ jobs:
         run: ./scripts/fetch-krun-headers.sh
 
       - name: Type check
-        run: STEAMAC_HOST_OUT="$PWD/work/libkrun-headers" ./scripts/typecheck-host.sh
+        run: |
+          set +e
+          STEAMAC_HOST_OUT="$PWD/work/libkrun-headers" ./scripts/typecheck-host.sh
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            errs=$(grep -E ': error:' work/typecheck/typecheck.log | head -3 | tr '\n' '|' | cut -c1-800)
+            echo "::error title=Type check failed::${errs}"
+          fi
+          exit "$rc"
 
   # 宿主侧自检：Swift 类型检查 + launcher 内建自测（--selftest-*）。
   # Sentry/Sparkle 用 host/launcher/typecheck/stubs 的桩模块替换，不下载 xcframework；
