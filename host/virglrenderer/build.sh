@@ -192,7 +192,7 @@ otool -L "$out/lib/libvirglrenderer.1.dylib"
 #     with every installed driver (MoltenVK by default, KosmicKrisp when built)
 #     Needs a real driver, so it is skipped when the driver was skipped (launcher-only CI).
 if [ "${STEAMAC_SKIP_VULKAN_DRIVER:-0}" = 1 ] || [ ! -f "$mvk_lib" ]; then
-	echo ">> skipping venus_check (no Vulkan driver built)"
+	echo ">> skipping venus_check and the renderer API tests (no Vulkan driver built)"
 else
 	check=$work/venus_check
 	clang -std=c11 -Wall -Werror -o "$check" "$here/test/venus_check.c" \
@@ -203,8 +203,8 @@ else
 		echo ">> venus_check: KosmicKrisp"
 		VKR_VULKAN_DRIVER=@rpath/libvulkan_kosmickrisp.dylib "$check"
 	fi
+	echo ">> reply-resource (0022)"
+	python3 "$here/test/reply-resource.py" "$build/src/libvirglrenderer.1.dylib"
+	echo ">> context-diagnostics (0023)"
+	python3 "$here/test/context-diagnostics.py" "$build/src/libvirglrenderer.1.dylib"
 fi
-echo ">> reply-resource (0022)"
-python3 "$here/test/reply-resource.py" "$build/src/libvirglrenderer.1.dylib"
-echo ">> context-diagnostics (0023)"
-python3 "$here/test/context-diagnostics.py" "$build/src/libvirglrenderer.1.dylib"
