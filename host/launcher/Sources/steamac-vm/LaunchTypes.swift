@@ -281,3 +281,11 @@ struct ProvisionConfigPayload {
     let disk: String
     let password: String
 }
+
+/// Defaults the command line falls back to before the app bundle or the disk layout is consulted.
+enum LaunchDefaults {
+    /// Size of the guest's /home partition when a disk is created, in GiB.
+    static let createHomeGiB = 64
+    /// SteamOS branches a disk can be created from.
+    static let createBranches = ["stable", "rc"]
+}

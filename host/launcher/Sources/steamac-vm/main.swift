@@ -19,6 +19,8 @@ var options: Options
 var settingsOverrides: [LauncherSettings.Key: String]
 do {
     (options, settingsOverrides) = try Options.resolve(CommandLine.arguments, settings: settings.snapshot, screen: .current())
+    if !options.isSelftest { try options.assembleBoot(settings: settings.snapshot, overrides: &settingsOverrides) }
+    try options.validate()
 } catch {
     FileHandle.standardError.write("steamac-vm: \(error)\n\n\(Options.usage)\n".data(using: .utf8)!)
     MainActor.assumeIsolated { AppBundle.alertIfLaunchedFromFinder("FX Steam Launcher cannot start", error.localizedDescription) }
@@ -108,7 +110,15 @@ if let reason = hostEnvironment.rejection {
 // The process the user runs supervises one VM process per boot (see Supervisor); it re-reads
 // the settings before every boot.
 if !Supervisor.isChild {
-    Supervisor.run { try Options.resolve(CommandLine.arguments, settings: LauncherSettings().snapshot, screen: .current()).0 }
+    Supervisor.run {
+        let fresh = LauncherSettings()
+        var resolution = try Options.resolve(CommandLine.arguments, settings: fresh.snapshot, screen: .current())
+        if !resolution.0.isSelftest {
+            try resolution.0.assembleBoot(settings: fresh.snapshot, overrides: &resolution.1)
+        }
+        try resolution.0.validate()
+        return resolution.0
+    }
 }
 if options.needsDisk { FirstRun.run(settings: settings) }
 settings.noteBoot(overrides: settingsOverrides, autoCapture: options.autoCapture)

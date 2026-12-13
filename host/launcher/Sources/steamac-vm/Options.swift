@@ -151,7 +151,7 @@ struct Options {
     /// use Settings Shrink Disk… for the initramfs pass).
     var shrinkDisk: String?
     var createBranch: String?
-    var createHomeGiB = DiskLayout.defaultHomeGiB
+    var createHomeGiB = LaunchDefaults.createHomeGiB
     var createPassword: String?
     var keepCache = false
     /// --accept-eula: accept Valve's SteamOS EULA + Steam Subscriber Agreement (SteamOSLicense).
@@ -401,35 +401,6 @@ struct Options {
             log("gpu: wmtr: \(reason); the guest gets no wmtr context type")
             o.wmtrLibrary = nil
         }
-        if !o.isSelftest {
-            AppBundle.fill(&o, settings: settings, overrides: &overrides)
-            if Supervisor.isShrinkBoot {
-                try DiskShrinker.attachPending(&o)
-            } else {
-                Provision.attachPending(&o)
-                Provision.attachConfig(&o)
-            }
-            let words = o.cmdline.split(separator: " ")
-            func add(_ key: String, _ value: @autoclosure () -> String?) {
-                guard !words.contains(where: { $0.hasPrefix(key + "=") }), let v = value() else { return }
-                o.cmdline += " \(key)=\(v)"
-            }
-            add("steamac.ssh", o.sshPort == 0 ? "0" : "1")
-            add("steamac.steam_client", o.steamClient.rawValue)
-            add("steamac.gfx", o.wmtrLibrary == nil ? "vulkan" : "dxmt")
-            add("steamac.gpu_mib", String(VMSizing.gpuBudgetMiB(memMiB: o.memMiB)))
-            add("steamac.share", o.share == nil ? nil : o.shareMount)
-            add("steamac.share_library", o.share != nil && o.shareLibrary ? "1" : nil)
-            if o.macTime {
-                add("steamac.tz", MacTime.zone)
-                add("steamac.clock24", MacTime.clock24.map { $0 ? "1" : "0" })
-            }
-            // systemd-fsck answers yes to e2fsck's questions instead of only preening: a /home with errors
-            // preen cannot fix (a VM killed mid-write, two VMs on one disk) is repaired at boot instead of
-            // failing /home and every unit after it (boot stuck at "Starting SteamOS services").
-            add("fsck.repair", "yes")
-        }
-        try o.validate()
         return (o, overrides)
     }
 

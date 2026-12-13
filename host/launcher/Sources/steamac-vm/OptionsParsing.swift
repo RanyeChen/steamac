@@ -39,9 +39,9 @@ extension Options {
             o.perfStats = true
             o.explicit.insert("STEAMAC_PERF_STATS=1")
         }
-        if ProcessInfo.processInfo.environment[CrashReporting.disableEnv] == "0" {
+        if ProcessInfo.processInfo.environment[CrashReports.disableEnv] == "0" {
             o.noCrashReports = true
-            o.explicit.insert("\(CrashReporting.disableEnv)=0")
+            o.explicit.insert("\(CrashReports.disableEnv)=0")
         }
         return o
     }
@@ -143,7 +143,7 @@ extension Options {
         switch a {
         case "--vulkan-driver":
             let v = try s.value(a)
-            guard let d = LauncherSettings.VulkanDriver(rawValue: v) else {
+            guard let d = VulkanBackend(rawValue: v) else {
                 throw OptionError("--vulkan-driver: moltenvk or kosmickrisp")
             }
             o.vulkanDriver = d
@@ -175,13 +175,13 @@ extension Options {
         case "--no-gamepad": o.gamepad = false
         case "--pad":
             let v = try s.value(a)
-            guard let t = LauncherSettings.PadType(rawValue: v) else {
+            guard let t = PadKind(rawValue: v) else {
                 throw OptionError("--pad: auto, xbox360, dualsense, dualshock4 or steamcontroller")
             }
             o.padType = t
         case "--steam-client":
             let v = try s.value(a)
-            guard let c = LauncherSettings.SteamClient(rawValue: v) else {
+            guard let c = SteamClientKind(rawValue: v) else {
                 throw OptionError("--steam-client: frame, deck or deckbeta")
             }
             o.steamClient = c
@@ -237,7 +237,7 @@ extension Options {
         case "--shrink-disk": o.shrinkDisk = try s.value(a)
         case "--branch":
             let v = try s.value(a)
-            guard DiskCreator.branches.contains(v) else { throw OptionError("--branch: stable or rc") }
+            guard LaunchDefaults.createBranches.contains(v) else { throw OptionError("--branch: stable or rc") }
             o.createBranch = v
         case "--home-gib": o.createHomeGiB = try s.int(a)
         case "--password": o.createPassword = try s.value(a)
