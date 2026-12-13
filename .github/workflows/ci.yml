@@ -12,24 +12,64 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 静态检查：SwiftLint（基线模式，只拦截新增违规）+ ShellCheck（错误级）
-  lint:
-    name: Lint (SwiftLint & ShellCheck)
-    runs-on: macos-15
+
+  # ShellCheck：纯静态检查，Ubuntu 上几秒跑完，不占 macOS runner（macOS runner 长期排队）。
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install SwiftLint and ShellCheck
-        run: brew install swiftlint shellcheck
-
-      - name: SwiftLint
-        run: swiftlint lint --baseline .swiftlint-baseline.json
+      - name: Install ShellCheck
+        run: sudo apt-get update -qq && sudo apt-get install -y shellcheck
 
       - name: ShellCheck
         run: |
           files=$(sh scripts/collect-shell-files.sh | sort -u)
           shellcheck -x -P . -e SC2034 -S error $files
+
+  # SwiftLint + Swift 类型检查合并到一个 Intel runner 上跑完。
+  # 两步都不需要 arm64；GitHub 的 arm64 macOS runner 长期排队，排队满 15 分钟 job 会被
+  # 直接取消（之前几次 run 的三个 macOS job 就是这样 cancelled 的，一步都没执行）。
+  # 类型检查只要 libkrun 的三个头 + 三个 C 依赖的头，不编译任何宿主库。
+  swift-checks:
+    name: Swift Lint & Type Check
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install SwiftLint
+        run: brew install swiftlint
+
+      - name: SwiftLint
+        run: swiftlint lint --baseline .swiftlint-baseline.json
+
+      # 后面的步骤用 if: always() 继续跑：SwiftLint 红了也要看到类型检查的结果，
+      # job 的结论仍是失败。
+      - name: Fetch C dependency sources
+        if: always()
+        run: |
+          ./host/launcher/fetch-zstd.sh
+          ./host/launcher/fetch-enet.sh
+          ./host/launcher/fetch-nanors.sh
+
+      - name: Fetch libkrun headers
+        if: always()
+        run: ./scripts/fetch-krun-headers.sh
+
+      - name: Type check
+        if: always()
+        run: |
+          set +e
+          STEAMAC_HOST_OUT="$PWD/work/libkrun-headers" ./scripts/typecheck-host.sh
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            errs=$(grep -E ': error:' work/typecheck/typecheck.log | head -3 | tr '\n' '|' | cut -c1-800)
+            echo "::error title=Type check failed::${errs}"
+          fi
+          exit "$rc"
 
   # 游戏统计后端（Cloudflare Worker）单元测试
   service-tests:
@@ -54,36 +94,6 @@ jobs:
 
       - name: Run tests
         run: npm test
-
-  # Swift 类型检查：只要 libkrun 的头文件（同一套补丁）和三个 C 依赖的头，不编译任何宿主库。
-  # 与 host-selfcheck 分开，因为它不需要 Xcode 26+ 的 clang，也不受 venus-protocol 之类
-  # 上游 wrap 下载的影响，可以在每次 push 上稳定通过。
-  swift-typecheck:
-    name: Swift Type Check
-    runs-on: macos-15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Fetch C dependency sources
-        run: |
-          ./host/launcher/fetch-zstd.sh
-          ./host/launcher/fetch-enet.sh
-          ./host/launcher/fetch-nanors.sh
-
-      - name: Fetch libkrun headers
-        run: ./scripts/fetch-krun-headers.sh
-
-      - name: Type check
-        run: |
-          set +e
-          STEAMAC_HOST_OUT="$PWD/work/libkrun-headers" ./scripts/typecheck-host.sh
-          rc=$?
-          if [ "$rc" -ne 0 ]; then
-            errs=$(grep -E ': error:' work/typecheck/typecheck.log | head -3 | tr '\n' '|' | cut -c1-800)
-            echo "::error title=Type check failed::${errs}"
-          fi
-          exit "$rc"
 
   # 宿主侧自检：Swift 类型检查 + launcher 内建自测（--selftest-*）。
   # Sentry/Sparkle 用 host/launcher/typecheck/stubs 的桩模块替换，不下载 xcframework；
