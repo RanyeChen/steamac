@@ -163,8 +163,21 @@ jobs:
           fi
           exit "$rc"
 
+      # 失败时把每个套件日志的尾巴打成 annotation：artifact 下载要认证，注解是唯一
+      # 能直接看到失败原因的地方。
       - name: Launcher self-tests
-        run: ./scripts/selftest-host.sh
+        run: |
+          set +e
+          ./scripts/selftest-host.sh
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            for f in work/selftest/*.log; do
+              [ -e "$f" ] || continue
+              tail=$(tail -6 "$f" | tr '\n' '|' | cut -c1-800)
+              echo "::error title=Self-test $(basename "$f" .log)::${tail}"
+            done
+          fi
+          exit "$rc"
 
       - name: Upload self-test logs and snapshots
         if: always()
