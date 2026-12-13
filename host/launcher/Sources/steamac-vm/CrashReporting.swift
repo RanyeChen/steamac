@@ -92,28 +92,28 @@ enum CrashReporting {
 
     private static let lock = NSLock()
     nonisolated(unsafe) static private(set) var role = Role.launcher
-    nonisolated(unsafe) private static var configured = false
+    nonisolated(unsafe) static var configured = false
     nonisolated(unsafe) private(set) static var running = false
     /// Why this run is off regardless of the setting (`--no-crash-reports`, STEAMAC_SENTRY=0).
     nonisolated(unsafe) private static var runOverride: String?
-    nonisolated(unsafe) private static var test = false
-    nonisolated(unsafe) private static var tags: [String: String] = [:]
-    nonisolated(unsafe) private static var reportedThisProcess: [String: Bool] = [:]
-    nonisolated(unsafe) private static var kindCounts: [Kind: Int] = [:]
+    nonisolated(unsafe) static var test = false
+    nonisolated(unsafe) static var tags: [String: String] = [:]
+    nonisolated(unsafe) static var reportedThisProcess: [String: Bool] = [:]
+    nonisolated(unsafe) static var kindCounts: [Kind: Int] = [:]
     nonisolated(unsafe) private static var settingsSubscription: AnyCancellable?
-    nonisolated(unsafe) private static var tap: StderrTap?
+    nonisolated(unsafe) static var tap: StderrTap?
     /// Supervisor: run dir of the current boot (VM-process tags, user-exit marker).
-    nonisolated(unsafe) private static var runDir: String?
-    nonisolated(unsafe) private static var lineScanner = LineScanner()
-    nonisolated(unsafe) private static var failedShaderAttachments = FailedShaderAttachments()
+    nonisolated(unsafe) static var runDir: String?
+    nonisolated(unsafe) static var lineScanner = LineScanner()
+    nonisolated(unsafe) static var failedShaderAttachments = FailedShaderAttachments()
     /// The open multi-line message a delayed report was scheduled for (LineScanner.pendingSerial).
-    nonisolated(unsafe) private static var scheduledSerial: Int?
+    nonisolated(unsafe) static var scheduledSerial: Int?
     /// Most recent event this process sent (Report a Problem associates its feedback with it).
-    nonisolated(unsafe) private static var lastEvent: String?
+    nonisolated(unsafe) static var lastEvent: String?
     /// Supervisor: host memory pressure while the VM runs.
     private static let memoryWatch = MemoryWatch()
 
-    private static func locked<T>(_ body: () -> T) -> T {
+    static func locked<T>(_ body: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
         return body()
@@ -179,7 +179,7 @@ enum CrashReporting {
 
     /// The saved setting, read from the defaults store (the supervisor also sees changes the VM
     /// process's Settings window made).
-    private static var settingAllows: Bool {
+    static var settingAllows: Bool {
         LauncherSettings.shared.defaults.object(forKey: LauncherSettings.Key.sendCrashReports.rawValue) as? Bool ?? true
     }
 
@@ -227,6 +227,7 @@ enum CrashReporting {
 
     private static func start() {
         guard configured, runOverride == nil, !locked({ running }) else { return }
+        LogSink.install { logged($0) }
         prepareScrubber()
         try? FileManager.default.createDirectory(atPath: cacheDir, withIntermediateDirectories: true)
         let currentTags = locked { tags }
@@ -275,6 +276,7 @@ enum CrashReporting {
         guard locked({ running }) else { return }
         SentrySDK.close()
         locked { running = false }
+        LogSink.install(nil)
         log("crash reporting: off (\(reason))")
     }
 
@@ -310,120 +312,6 @@ enum CrashReporting {
     private static func followSetting() {
         guard configured, runOverride == nil, Thread.isMainThread else { return }
         if settingAllows { start() } else { stop(reason: "Settings > General") }
-    }
-
-    // MARK: tags
-
-    /// Tags are kept as given (none carries user data by construction) and scrubbed where they
-    /// leave the process: beforeSend (scope tags included), report() and tagSnapshot. Scrubbing
-    /// here would build the identity patterns on every boot, reporting off included.
-    private static func setTags(_ new: [String: String]) {
-        let clean = new.filter { !$0.value.isEmpty }.mapValues { String($0.prefix(200)) }
-        locked { tags.merge(clean) { $1 } }
-        if locked({ running }) { SentrySDK.configureScope { $0.setTags(clean) } }
-    }
-
-    private static func hostTags(options: Options) {
-        let v = ProcessInfo.processInfo.operatingSystemVersion
-        var t = [
-            "process": role.rawValue,
-            "macos": "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)",
-            "mac_model": sysctlString("hw.model") ?? "?",
-            "host_cpus": String(ProcessInfo.processInfo.activeProcessorCount),
-            "host_mem_gb": String(ProcessInfo.processInfo.physicalMemory >> 30),
-            "gpu": MTLCreateSystemDefaultDevice()?.name ?? "none",
-            "vm_cpus": String(options.cpus),
-            "vm_mem_mib": String(options.memMiB),
-            "vm_cpus_auto": String(options.cpusSource == .auto),
-            "vm_mem_auto": String(options.memSource == .auto),
-            "build_kind": buildKind.rawValue,
-        ]
-        if let rev = Bundle.main.object(forInfoDictionaryKey: "SteamacMVKPatchRevision") as? String { t["mvk_patch"] = rev }
-        if let rev = Bundle.main.object(forInfoDictionaryKey: "SteamacKosmicKrispRevision") as? String { t["kk_patch"] = rev }
-        t["vulkan_driver"] = options.vulkanDriver.rawValue
-        t["wmtr"] = options.wmtrLibrary == nil ? "off" : "on"
-        for (tag, lib) in [("libkrun", "libkrun.1.dylib"), ("virglrenderer", "libvirglrenderer.1.dylib"),
-                           ("moltenvk", "libMoltenVK.dylib"), ("kosmickrisp", "libvulkan_kosmickrisp.dylib")] {
-            if let uuid = loadedImageUUID(suffix: "/" + lib) { t[tag] = uuid }
-        }
-        if let run = ProcessInfo.processInfo.environment[runIdEnv] { t["run"] = run }
-        if test { t["test"] = "true" }
-        locked { tags.merge(t) { $1 } }
-    }
-
-    /// VM process: boot settings, kernel version (scanned from the Image in the background).
-    private static func vmTags(options: Options) {
-        var context = [
-            "boot": String(Supervisor.bootNumber),
-            "display_mode": options.headless ? "headless"
-                : "\(options.guestSize.0)x\(options.guestSize.1)@\(options.refreshRate) \(options.fullscreen ? "fullscreen" : "windowed")"
-                    + (options.pixelScale > 1 ? " retina \(options.pixelScale)x" : ""),
-            "mouse": options.mouseMode.rawValue,
-            "network": options.network ? "on" : "off",
-            "sound": options.sound ? "on" : "off",
-            "metal_cache": MetalCompilerCache.outcome,
-        ]
-        context.merge(MetalHUD.diagnostics(requested: LauncherSettings.shared.metalHUD)) { _, new in new }
-        context["metal_instrumentation"] = MetalInstrumentation.current().tag
-        vmContext(context)
-        let kernel = options.kernel
-        guard !kernel.isEmpty else { return }
-        DispatchQueue.global(qos: .utility).async {
-            if let k = kernelVersion(image: kernel) { vmContext(["kernel": k]) }
-        }
-    }
-
-    /// VM-process tags the supervisor's reports carry too (run dir file, read at report time).
-    private static func vmContext(_ new: [String: String], removing: String? = nil) {
-        setTags(new)
-        if let key = removing {
-            let had = locked { tags.removeValue(forKey: key) != nil }
-            if had && locked({ running }) { SentrySDK.configureScope { $0.removeTag(key: key) } }
-        }
-        guard role == .vm, let dir = Supervisor.runDir else { return }
-        let keys = ["boot", "display_mode", "kernel", "steamos_build", "layer", "network", "sound", "mouse", "appid", "metal_cache",
-                    "metal_hud", "metal_hud_injected", "metal_hud_requested", "metal_hud_driver", "metal_instrumentation"]
-        let snapshot = locked { tags.filter { keys.contains($0.key) } }
-        if let data = try? JSONSerialization.data(withJSONObject: snapshot) {
-            try? data.write(to: URL(fileURLWithPath: dir + "/sentry-tags.json"), options: .atomic)
-        }
-    }
-
-    /// Persist independently of the breadcrumb ring: shader/encoder logs can evict the HUD
-    /// toggle long before a crash (STEAMAC-3). The supervisor copies these tags at report time.
-    static func metalHUDChanged() {
-        guard configured, role == .vm else { return }
-        vmContext(MetalHUD.diagnostics(requested: LauncherSettings.shared.metalHUD))
-    }
-
-    /// The serial VM memory timer observes dyld changes even when the HUD setting did not change.
-    static func metalInstrumentationChanged(_ summary: String) {
-        guard configured, role == .vm else { return }
-        vmContext(["metal_instrumentation": summary])
-    }
-
-    /// VM process: the game that has the guest's focus (`appid` tag of both processes' events
-    /// while it has; Steam, the desktop or an unknown app id clear it).
-    static func focusedGame(_ focus: GuestFocus) {
-        guard configured, role == .vm else { return }
-        if case .game(let id) = focus, id > 0 {
-            vmContext(["appid": String(id)])
-        } else {
-            vmContext([:], removing: "appid")
-        }
-    }
-
-    /// hvc0 lines of interest (the console itself is never reported): the initramfs names the
-    /// SteamOS build it boots and the steamac layer release.
-    static func consoleLine(_ raw: String) {
-        guard configured, raw.contains("steamac-init: ") else { return }
-        if let r = raw.range(of: "steamac-init: rootfs-"), let b = raw.range(of: "BUILD_ID=", range: r.upperBound..<raw.endIndex) {
-            let id = raw[b.upperBound...].prefix { !$0.isWhitespace }
-            if !id.isEmpty { vmContext(["steamos_build": String(id)]) }
-        } else if let r = raw.range(of: "steamac-init: steamac layer "), let c = raw.range(of: ": ", range: r.upperBound..<raw.endIndex) {
-            let release = raw[c.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
-            if !release.isEmpty { vmContext(["layer": release]) }
-        }
     }
 
     // MARK: supervisor hooks
@@ -627,154 +515,6 @@ enum CrashReporting {
                tags: ["steamos_branch": branch], extra: failure.extra)
     }
 
-    // MARK: log lines
-
-    /// Every `log()` line of this process. In the supervisor the tap sees them (and the VM
-    /// process's lines and stderr of the libraries) instead.
-    static func logged(_ message: String) {
-        guard locked({ running && tap == nil }) else { return }
-        SentrySDK.addBreadcrumb(breadcrumb(for: "[steamac-vm] " + message))
-    }
-
-    private static func breadcrumb(for line: String) -> Breadcrumb {
-        var level = SentryLevel.info
-        var category = "stderr"
-        if line.hasPrefix("[steamac-vm] ") {
-            category = line.hasPrefix("[steamac-vm] progress: ") ? "boot" : "launcher"
-            if line.contains("error") || line.contains("fail") { level = .warning }
-        } else if line.hasPrefix("[mvk-") {
-            category = "moltenvk"
-            level = line.hasPrefix("[mvk-error]") ? .error : .warning
-        } else if line.contains("virglrenderer") || line.contains("vkr:") {
-            category = "virglrenderer"
-            level = .warning
-        } else if line.contains(" krun") || line.contains("WARN ") || line.contains("ERROR ") {
-            category = "libkrun"
-            level = line.contains("ERROR ") ? .error : .warning
-        }
-        let crumb = Breadcrumb(level: level, category: category)
-        crumb.message = String(scrub(line).prefix(600))
-        return crumb
-    }
-
-    /// Supervisor tap: one stderr line of either process. MSL source lines MoltenVK logs after a
-    /// failed shader compile go into that report, not the breadcrumbs.
-    private static func observe(line: String) {
-        guard locked({ running }) else { return }
-        if !line.hasPrefix(LineScanner.mslPrefix) { SentrySDK.addBreadcrumb(breadcrumb(for: line)) }
-        let (found, serial) = locked { (lineScanner.feed(line), lineScanner.pendingSerial) }
-        for f in found { report(f.kind, key: f.key, message: f.message, extra: f.extra) }
-        // A multi-line message nothing followed yet: report it after a pause.
-        guard let serial, locked({ scheduledSerial != serial }) else { return }
-        locked { scheduledSerial = serial }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) {
-            for f in locked({ lineScanner.flushPending(serial: serial) }) {
-                report(f.kind, key: f.key, message: f.message, extra: f.extra)
-            }
-        }
-    }
-
-    // MARK: reports
-
-    /// VM process: publish a bounded snapshot for the supervisor's fatal-line reports.
-    /// StallMonitor calls this once per second; no history is persisted when reporting is off.
-    static func updateGPUHistory(_ history: String) {
-        guard locked({ running }), let dir = Supervisor.runDir else { return }
-        try? String(scrub(history).prefix(8000)).write(toFile: dir + "/gpu-history.txt", atomically: true, encoding: .utf8)
-    }
-
-    /// Rate-limited, deduplicated report (no-op when reporting is off). `extra`: long scrubbed
-    /// details (event extra data), `tags`: short searchable values.
-    static func report(_ kind: Kind, key: String, message: String, level: SentryLevel = .error,
-                       tags extraTags: [String: String] = [:], extra: [String: String] = [:]) {
-        guard configured else { return }
-        guard locked({ running }) else { return }
-        // Supervisor: the VM process's Settings window may have turned reporting off meanwhile.
-        if role == .launcher { guard settingAllows else { return } }
-        // Excerpt-only reports from older releases must not suppress the new
-        // attachment-capable diagnostic for another 30 days; event grouping stays stable.
-        let fingerprint = kind.rawValue + "|" + key + (kind == .pipelineCompile ? "|shader-attachments" : "")
-        let hasSource = kind == .pipelineCompile && LineScanner.hasShaderSource(extra)
-        let allowed: Bool = locked {
-            guard kindCounts[kind, default: 0] < kind.budget, reportedThisProcess.count < 12,
-                  ReportedStore.claimInProcess(fingerprint, hasSource: hasSource, seen: &reportedThisProcess) else { return false }
-            kindCounts[kind, default: 0] += 1
-            return true
-        }
-        guard allowed, test || ReportedStore.claim(fingerprint, quietPeriod: kind.quietPeriod, hasSource: hasSource) else { return }
-        let event = Event(level: kind == .test ? .info : level)
-        event.message = SentryMessage(formatted: String(scrub(message).prefix(2000)))
-        event.fingerprint = [kind.rawValue, String(key.prefix(200))]
-        if !extra.isEmpty {
-            let limit = kind == .pipelineCompile ? FailedShaderAttachments.extraLimit : 8000
-            event.extra = extra.mapValues { String(scrub($0).prefix(limit)) }
-        }
-        if kind == .gpuContextFatal || kind == .vmKilled, let dir = role == .launcher ? runDir : Supervisor.runDir,
-           let history = try? String(contentsOfFile: dir + "/gpu-history.txt", encoding: .utf8) {
-            var diagnostics = event.extra ?? [:]
-            diagnostics["gpu_history"] = String(scrub(history).prefix(8000))
-            event.extra = diagnostics
-        }
-        var t = extraTags
-        t["kind"] = kind.rawValue
-        if role == .launcher, let dir = runDir,
-           let data = FileManager.default.contents(atPath: dir + "/sentry-tags.json"),
-           let vm = (try? JSONSerialization.jsonObject(with: data)) as? [String: String] {
-            t.merge(vm) { old, _ in old }
-        }
-        let scoped = t.mapValues { String(scrub($0).prefix(200)) }
-        let attachments = kind == .pipelineCompile ? locked { failedShaderAttachments.claim(extra: extra, scrub: scrub) } : []
-        let id = SentrySDK.capture(event: event) { scope in
-            scope.setTags(scoped)
-            for attachment in attachments { scope.addAttachment(attachment) }
-            if kind == .installationIncomplete { scope.clearBreadcrumbs() }
-        }.sentryIdString
-        locked { lastEvent = id }
-        if let dir = role == .launcher ? runDir : Supervisor.runDir {
-            try? id.write(toFile: dir + "/last-event-id", atomically: true, encoding: .utf8)
-        }
-        log("crash reporting: sent \(kind.rawValue) report (\(id.prefix(8)))")
-    }
-
-    // MARK: test flags
-
-    /// `--sentry-test-event`: a test event from this process (VM process: then exit, after the
-    /// SDK sent it and any crash report left by an earlier VM process). `--sentry-test-crash
-    /// MODE`: the VM process crashes right away (abort | segv | metal), dies by SIGKILL (kill: a
-    /// "VM process killed" report) or SIGTERM (term: none), logs a sample shader compile failure
-    /// (shader) or a guest GPU teardown then one real device loss (gpu-teardown: one report, the
-    /// device loss), or (panic) boots with a kernel command line longer than libkrun's 2048-byte
-    /// limit: `Cmdline::insert_str().unwrap()` panics inside krun_start_enter, and a panic cannot
-    /// unwind out of the extern "C" function, so Rust aborts the process.
-    static func runTests(_ options: inout Options) {
-        guard configured, options.sentryTestEvent || options.sentryTestCrash != nil else { return }
-        if options.sentryTestEvent {
-            guard locked({ running }) else {
-                log("sentry test: crash reporting is off; nothing sent")
-                if role == .vm { exit(0) }
-                return
-            }
-            report(.test, key: role.rawValue, message: "Sentry test event (\(role.rawValue) process)")
-            if role == .vm {
-                // Crash reports of earlier VM processes are converted and queued after start.
-                Thread.sleep(forTimeInterval: 3)
-                SentrySDK.flush(timeout: 15)
-                log("sentry test: flushed; exiting")
-                exit(0)
-            }
-            SentrySDK.flush(timeout: 15)
-        }
-        guard role == .vm, let mode = options.sentryTestCrash else { return }
-        if mode == "panic" {
-            log("sentry test: booting with a 2100-byte kernel command line (libkrun panics in krun_start_enter)")
-            options.cmdline += " steamac.sentrytest=" + String(repeating: "x", count: 2100)
-            return
-        }
-        log("sentry test: crashing the VM process (\(mode))")
-        Thread.sleep(forTimeInterval: 0.5)   // the log line reaches the supervisor's tap
-        TestCrash.run(mode)
-    }
-
     // MARK: scrubbing
 
     static let homeRegex = try! NSRegularExpression(pattern: "/Users/[^/\\s\"':,;)]+")
@@ -794,7 +534,7 @@ enum CrashReporting {
 
     // MARK: helpers
 
-    private static func sysctlString(_ name: String) -> String? {
+    static func sysctlString(_ name: String) -> String? {
         var size = 0
         guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
         var buf = [CChar](repeating: 0, count: size)

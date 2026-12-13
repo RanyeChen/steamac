@@ -3,10 +3,18 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
+/// A consumer for every `log()` line. CrashReporting installs one to keep Sentry breadcrumbs;
+/// keeping it a callback is what lets the logger stay a dependency-free utility.
+enum LogSink {
+    nonisolated(unsafe) static var handler: ((String) -> Void)?
+
+    static func install(_ handler: ((String) -> Void)?) { self.handler = handler }
+}
+
 /// Launcher diagnostics go to stderr; stdout carries the guest console.
 func log(_ message: String) {
     LogOutput.write("[steamac-vm] \(message)\n")
-    CrashReporting.logged(message)
+    LogSink.handler?(message)
 }
 
 /// Where log() writes: stderr until a write fails with EPIPE. The VM process's stderr is the
