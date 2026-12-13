@@ -544,8 +544,8 @@ struct Options {
             // "Fit to screen" is re-evaluated at every start (the screen may have changed).
             let (w, h) = s.windowSizePreset == LauncherSettings.fitPreset && !headless
                 ? LauncherSettings.fitToScreenSize() : (s.windowWidth, s.windowHeight)
-            displayWidth = min(VM.maxDisplaySide & ~1, max(Int(WindowController.minGuestSize.width), w & ~1))
-            displayHeight = min(VM.maxDisplaySide & ~1, max(Int(WindowController.minGuestSize.height), h & ~1))
+            displayWidth = min(Geometry.maxDisplaySide & ~1, max(Geometry.minGuestWidth, w & ~1))
+            displayHeight = min(Geometry.maxDisplaySide & ~1, max(Geometry.minGuestHeight, h & ~1))
         }
         if s.retinaResolution && !headless {
             pixelScale = max(1, WindowController.targetScreen()?.backingScaleFactor ?? 1)

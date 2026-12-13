@@ -98,7 +98,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     private var preStreamGuestSize: (Int, Int)
     private var guestResizeWork: DispatchWorkItem?
     private var inFullScreenTransition = false
-    static let minGuestSize = NSSize(width: 800, height: 500)
+    static let minGuestSize = NSSize(width: Geometry.minGuestWidth, height: Geometry.minGuestHeight)
     /// Guest pixels per window point for this session (Settings > Display > Retina resolution:
     /// the screen's backing scale at boot, else 1).
     let pixelScale: Double
