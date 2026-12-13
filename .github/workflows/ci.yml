@@ -142,8 +142,18 @@ jobs:
           STEAMAC_SKIP_DEVICE_TESTS: "1"
         run: ./scripts/ci-build-lib.sh libkrun
 
+      # 失败时把编译器诊断打成 annotation：GitHub 只给 admin 看原始日志，
+      # 不写出来等于看不到原因。
       - name: Swift type check
-        run: ./scripts/typecheck-host.sh
+        run: |
+          set +e
+          ./scripts/typecheck-host.sh
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            errs=$(grep -E ': error:' work/typecheck/typecheck.log | head -3 | tr '\n' '|' | cut -c1-800)
+            echo "::error title=Host type check failed::${errs}"
+          fi
+          exit "$rc"
 
       - name: Launcher self-tests
         run: ./scripts/selftest-host.sh
@@ -156,4 +166,5 @@ jobs:
           path: |
             work/selftest
             work/ci-logs
+            work/typecheck
           if-no-files-found: warn
