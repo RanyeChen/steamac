@@ -342,7 +342,7 @@ enum SettingsSelfTest {
         func displayPresets(then done: @escaping () -> Void) {
             let saved = (settings.windowSizePreset, settings.windowWidth, settings.windowHeight)
             let customTitle = String(localized: "Custom…")
-            let fit = LauncherSettings.fitToScreenSize()
+            let fit = WindowController.fitToScreenSize()
             let fitTitle = String(localized: "Fit to screen (\(String(fit.0)) × \(String(fit.1)))")
             let presetTitles = LauncherSettings.sizePresets.map { p in
                 String(localized: "\(String(p.width)) × \(String(p.height)) (\(p.label))")

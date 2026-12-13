@@ -117,7 +117,7 @@ struct DisplayTab: View {
     @EnvironmentObject var settings: LauncherSettings
     static let refreshRates = [30, 48, 50, 60, 72, 75, 90, 100, 120, 144]
     /// Largest window that fits the screen the VM window opens on (when the tab appears).
-    @State private var fit = LauncherSettings.fitToScreenSize()
+    @State private var fit = WindowController.fitToScreenSize()
 
     /// Choosing a preset writes its W/H; "Fit to screen" writes the current fit (re-evaluated at
     /// each start); "Custom…" keeps W/H and shows the fields.

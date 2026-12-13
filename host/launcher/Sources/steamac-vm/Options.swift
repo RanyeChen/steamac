@@ -543,7 +543,7 @@ struct Options {
         } else {
             // "Fit to screen" is re-evaluated at every start (the screen may have changed).
             let (w, h) = s.windowSizePreset == LauncherSettings.fitPreset && !headless
-                ? LauncherSettings.fitToScreenSize() : (s.windowWidth, s.windowHeight)
+                ? WindowController.fitToScreenSize() : (s.windowWidth, s.windowHeight)
             displayWidth = min(Geometry.maxDisplaySide & ~1, max(Geometry.minGuestWidth, w & ~1))
             displayHeight = min(Geometry.maxDisplaySide & ~1, max(Geometry.minGuestHeight, h & ~1))
         }

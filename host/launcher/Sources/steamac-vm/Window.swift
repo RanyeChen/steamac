@@ -232,6 +232,18 @@ final class WindowController: NSObject, NSWindowDelegate {
         refreshHostCursor()   // the black bars moved
     }
 
+    /// Largest window content size (even, >= the 800x500 minimum) that fits the visible frame of
+    /// the screen the VM window opens on (the one under the pointer), below the title bar.
+    static func fitToScreenSize() -> (Int, Int) {
+        let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        guard let vf = targetScreen()?.visibleFrame else { return (1280, 800) }
+        let chrome = NSWindow.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: style).height - 100
+        let maxSide = Geometry.maxDisplaySide & ~1
+        let w = min(maxSide, max(Geometry.minGuestWidth, Int(vf.width) & ~1))
+        let h = min(maxSide, max(Geometry.minGuestHeight, Int(vf.height - chrome) & ~1))
+        return (w, h)
+    }
+
     /// Guest size for the current window: content size in points times `pixelScale`.
     func guestSizeForWindow() -> (Int, Int) {
         WindowController.guestSize(points: view.bounds.size, scale: pixelScale)
