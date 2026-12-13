@@ -273,3 +273,11 @@ struct SettingsSnapshot {
     var openFullscreen: Bool
     var diskImage: String
 }
+
+/// The first-boot provisioning payload a disk carries (guest password file and its disk), as
+/// plain values so `Options` can hold it without depending on the provisioning code.
+struct ProvisionConfigPayload {
+    let path: String
+    let disk: String
+    let password: String
+}

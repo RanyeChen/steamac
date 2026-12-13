@@ -76,11 +76,8 @@ enum Provision {
         }
     }
 
-    struct ConfigPayload {
-        let path: String
-        let disk: String
-        let password: String
-    }
+    /// Defined in LaunchTypes.swift: plain values the option parser can hold.
+    typealias ConfigPayload = ProvisionConfigPayload
 
     /// `config applied` / `config failed <reason>` from the guest.
     static func configFinished(ok: Bool, reason: String, payload: ConfigPayload?) {

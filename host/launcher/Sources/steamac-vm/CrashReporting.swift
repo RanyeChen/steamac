@@ -23,10 +23,11 @@ import SystemConfiguration
 /// and a persistent "already reported" list per fingerprint.
 enum CrashReporting {
     static let dsn = "https://2af7807225b4fc150d9436d1f16165b8@sentry.fxgam.es/39"
-    static let disableEnv = "STEAMAC_SENTRY"
     static let debugEnv = "STEAMAC_SENTRY_DEBUG"
     static let runIdEnv = "STEAMAC_RUN_ID"
-    static let noFlag = "--no-crash-reports"
+    // Defined in CrashReports.swift; forwarded so existing call sites keep working.
+    static var disableEnv: String { CrashReports.disableEnv }
+    static var noFlag: String { CrashReports.noFlag }
 
     /// Settings / first-run explanation (one line) and the "What is sent" list.
     static let summary = String(localized: "Crash reports and rare errors go to the FX Steam Launcher developers (Sentry). No personal data.")

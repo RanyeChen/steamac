@@ -84,7 +84,7 @@ struct Options {
     var pixelScale = 1.0
     /// Guest display size at boot: the window size times `pixelScale` (WindowController.guestSize).
     var guestSize: (Int, Int) {
-        WindowController.guestSize(points: CGSize(width: displayWidth, height: displayHeight), scale: pixelScale)
+        Geometry.guestSize(width: Double(displayWidth), height: Double(displayHeight), scale: pixelScale)
     }
     var refreshRate = 60
     var dpi: Int?
@@ -142,7 +142,7 @@ struct Options {
     /// This boot attaches the first-boot provisioning payload (Provision.attachPending).
     var provisionPayload: String?
     /// This boot attaches the disk's pending generated guest password (Provision.attachConfig).
-    var configPayload: Provision.ConfigPayload?
+    var configPayload: ProvisionConfigPayload?
     /// --create-disk PATH (no VM): build a new SteamOS disk without Docker (DiskCreator).
     var createDisk: String?
     /// --grow-disk PATH --home-gib N (no VM): enlarge an existing disk, never shrink.
@@ -386,9 +386,9 @@ struct Options {
 
     /// Command line + saved settings (+ app bundle resources): what this boot runs with, and which
     /// settings keys the command line overrides.
-    static func resolve(_ argv: [String], settings: SettingsSnapshot) throws -> (Options, [SettingsKey: String]) {
+    static func resolve(_ argv: [String], settings: SettingsSnapshot, screen: ScreenMetrics) throws -> (Options, [SettingsKey: String]) {
         var o = try parse(argv)
-        var overrides = o.applySettings(settings)
+        var overrides = o.applySettings(settings, screen: screen)
         if !o.isSelftest, let reason = o.vulkanDriver.unavailableReason {
             guard !o.explicit.contains("--vulkan-driver") else {
                 throw OptionError("--vulkan-driver \(o.vulkanDriver.rawValue): \(o.vulkanDriver.name) \(reason)")
@@ -434,13 +434,13 @@ struct Options {
     }
 
     /// Fill every value the command line did not set from the saved settings.
-    mutating func applySettings(_ s: SettingsSnapshot) -> [SettingsKey: String] {
+    mutating func applySettings(_ s: SettingsSnapshot, screen: ScreenMetrics) -> [SettingsKey: String] {
         var ov: [SettingsKey: String] = [:]
         applySizing(s, to: &ov)
         applyAccess(s, to: &ov)
         applySession(s, to: &ov)
         applySharing(s, to: &ov)
-        applyInputAndDisplay(s, to: &ov)
+        applyInputAndDisplay(s, screen: screen, to: &ov)
         applyExtras(s, to: &ov)
         return ov
     }
@@ -532,7 +532,7 @@ struct Options {
     }
 
     /// Gamepad, refresh rate, guest display size and DPI.
-    private mutating func applyInputAndDisplay(_ s: SettingsSnapshot, to ov: inout [SettingsKey: String]) {
+    private mutating func applyInputAndDisplay(_ s: SettingsSnapshot, screen: ScreenMetrics, to ov: inout [SettingsKey: String]) {
         if given("--no-gamepad") { ov[.virtualPad] = "--no-gamepad" }
         if let padType { ov[.padType] = "--pad \(padType.rawValue)" }
         if given("--refresh") { ov[.refreshRate] = "--refresh \(refreshRate)" } else { refreshRate = min(240, max(24, s.refreshRate)) }
@@ -543,12 +543,12 @@ struct Options {
         } else {
             // "Fit to screen" is re-evaluated at every start (the screen may have changed).
             let (w, h) = s.windowSizePreset == WindowSizePreset.fit && !headless
-                ? WindowController.fitToScreenSize() : (s.windowWidth, s.windowHeight)
+                ? screen.fitContentSize() : (s.windowWidth, s.windowHeight)
             displayWidth = min(Geometry.maxDisplaySide & ~1, max(Geometry.minGuestWidth, w & ~1))
             displayHeight = min(Geometry.maxDisplaySide & ~1, max(Geometry.minGuestHeight, h & ~1))
         }
         if s.retinaResolution && !headless {
-            pixelScale = max(1, WindowController.targetScreen()?.backingScaleFactor ?? 1)
+            pixelScale = max(1, screen.backingScaleFactor)
         }
         if given("--dpi") || given("--display-mm") {
             let flag = displayMM.map { "--display-mm \($0.0)x\($0.1)" } ?? "--dpi \(dpi ?? 0)"
@@ -568,7 +568,7 @@ struct Options {
         else { perfStats = s.perfStats }
         fullscreen = s.openFullscreen
         if noCrashReports {
-            ov[.sendCrashReports] = explicit.contains(CrashReporting.noFlag) ? CrashReporting.noFlag : "\(CrashReporting.disableEnv)=0"
+            ov[.sendCrashReports] = explicit.contains(CrashReports.noFlag) ? CrashReports.noFlag : "\(CrashReports.disableEnv)=0"
         }
         if !disks.isEmpty { ov[.diskImage] = "--disk \(disks[0].path)" }
     }

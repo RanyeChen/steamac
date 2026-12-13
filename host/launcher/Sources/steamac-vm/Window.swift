@@ -234,15 +234,7 @@ final class WindowController: NSObject, NSWindowDelegate {
 
     /// Largest window content size (even, >= the 800x500 minimum) that fits the visible frame of
     /// the screen the VM window opens on (the one under the pointer), below the title bar.
-    static func fitToScreenSize() -> (Int, Int) {
-        let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
-        guard let vf = targetScreen()?.visibleFrame else { return (1280, 800) }
-        let chrome = NSWindow.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: style).height - 100
-        let maxSide = Geometry.maxDisplaySide & ~1
-        let w = min(maxSide, max(Geometry.minGuestWidth, Int(vf.width) & ~1))
-        let h = min(maxSide, max(Geometry.minGuestHeight, Int(vf.height - chrome) & ~1))
-        return (w, h)
-    }
+    static func fitToScreenSize() -> (Int, Int) { ScreenMetrics.current().fitContentSize() }
 
     /// Guest size for the current window: content size in points times `pixelScale`.
     func guestSizeForWindow() -> (Int, Int) {
@@ -253,10 +245,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     /// down to even, at least `minGuestSize`, at most VM.maxDisplaySide per side (a scale above 1
     /// is lowered, keeping the aspect, until the longer side fits).
     static func guestSize(points: CGSize, scale: Double) -> (Int, Int) {
-        let maxSide = VM.maxDisplaySide & ~1
-        let pw = max(minGuestSize.width, points.width), ph = max(minGuestSize.height, points.height)
-        let s = max(1, min(scale, Double(maxSide) / Double(max(pw, ph))))
-        return (min(maxSide, Int(Double(pw) * s) & ~1), min(maxSide, Int(Double(ph) * s) & ~1))
+        Geometry.guestSize(width: Double(points.width), height: Double(points.height), scale: scale)
     }
 
     /// Set while the VM is paused (suspended, guest asleep): window size changes (leaving full
@@ -407,5 +396,19 @@ final class WindowController: NSObject, NSWindowDelegate {
     func wakeGuest(_ what: String) {
         log("input: \(what) wakes SteamOS (not sent to the guest)")
         onWakeRequest?(what)
+    }
+}
+
+extension ScreenMetrics {
+    /// The screen under the pointer (the one the VM window opens on), else the main screen.
+    static func current() -> ScreenMetrics {
+        guard let screen = WindowController.targetScreen() else { return .fallback }
+        let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        let chrome = NSWindow.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+                                        styleMask: style).height - 100
+        return ScreenMetrics(visibleWidth: Double(screen.visibleFrame.width),
+                             visibleHeight: Double(screen.visibleFrame.height),
+                             backingScaleFactor: Double(screen.backingScaleFactor),
+                             titleBarHeight: Double(chrome))
     }
 }
