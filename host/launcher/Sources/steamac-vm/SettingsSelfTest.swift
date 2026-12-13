@@ -75,7 +75,7 @@ enum SettingsSelfTest {
             for (name, path, enabled, flags, expected, override) in cases {
                 settings.sharedFolder = path
                 settings.sharedLibrary = enabled
-                let (options, overrides) = try Options.resolve(base + flags, settings: settings)
+                let (options, overrides) = try Options.resolve(base + flags, settings: settings.snapshot)
                 let prefix = "steamac.share_library="
                 let values = options.cmdline.split(separator: " ").filter { $0.hasPrefix(prefix) }
                     .map { String($0.dropFirst(prefix.count)) }
@@ -89,7 +89,7 @@ enum SettingsSelfTest {
             settings.sharedFolder = folder
             settings.sharedLibrary = true
             let mount = "/home/steamos/OtherShare"
-            let (options, _) = try Options.resolve(base + ["--cmdline", "steamac.share=\(mount)"], settings: settings)
+            let (options, _) = try Options.resolve(base + ["--cmdline", "steamac.share=\(mount)"], settings: settings.snapshot)
             let mounts = options.cmdline.split(separator: " ").filter { $0.hasPrefix("steamac.share=") }
             check(mounts == [Substring("steamac.share=\(mount)")], "explicit share mount is preserved")
             check(options.cmdline.split(separator: " ").contains("steamac.share_library=1"),

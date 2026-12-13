@@ -184,7 +184,7 @@ enum AppBundle {
     }
 
     /// The disk the next start uses (Settings value or default), nil if none is usable.
-    static func configuredDisk(_ settings: LauncherSettings) -> String? {
+    static func configuredDisk(_ settings: SettingsSnapshot) -> String? {
         if !settings.diskImage.isEmpty {
             return isDiskImage(settings.diskImage) ? settings.diskImage : nil
         }
@@ -192,7 +192,7 @@ enum AppBundle {
     }
 
     /// Bundle defaults for what the command line did not give.
-    static func fill(_ o: inout Options, settings: LauncherSettings, overrides: inout [LauncherSettings.Key: String]) {
+    static func fill(_ o: inout Options, settings: SettingsSnapshot, overrides: inout [SettingsKey: String]) {
         guard let res = resources else { return }
         if o.kernel.isEmpty { o.kernel = res + "/Image" }
         if o.initrd == nil && !o.explicit.contains("--kernel") { o.initrd = res + "/initramfs.cpio.gz" }

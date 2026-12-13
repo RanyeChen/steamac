@@ -771,7 +771,7 @@ enum ProvisionSelfTest {
                 try Data("not a SteamOS GPT disk".utf8).write(to: URL(fileURLWithPath: invalid))
                 check(!AppBundle.isDiskImage(invalid), "reject non-SteamOS selection \(name) (STEAMAC-7Y/7Z)")
                 settings.diskImage = invalid
-                check(AppBundle.configuredDisk(settings) == nil, "saved invalid disk cannot start: \(name)")
+                check(AppBundle.configuredDisk(settings.snapshot) == nil, "saved invalid disk cannot start: \(name)")
             }
             for mutation in ["missing esp", "wrong root type", "duplicate partition"] {
                 var invalid = table

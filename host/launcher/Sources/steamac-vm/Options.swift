@@ -109,11 +109,11 @@ struct Options {
     var memoryReclaim = true
     var sshPort = 2222
     /// Steam client of this boot (kernel cmdline `steamac.steam_client=`).
-    var steamClient = LauncherSettings.SteamClient.deck
+    var steamClient = SteamClientKind.deck
     /// Settings > General "Use the Mac's time zone and clock format": MacTime kernel parameters.
     var macTime = true
     /// Host Vulkan driver of this boot (virglrenderer opens it; VM.start).
-    var vulkanDriver = LauncherSettings.VulkanDriver.moltenvk
+    var vulkanDriver = VulkanBackend.moltenvk
     /// Experimental wmtr context type: its executor library (STEAMAC_WMTR_LIB, set by VM.start
     /// with STEAMAC_WMTR=1); nil = off.
     var wmtrLibrary: String?
@@ -127,7 +127,7 @@ struct Options {
     /// The guest gets gamepads over fx.pad, fx.pad2, … (`--no-gamepad`: no ports, no pads this run).
     var gamepad = true
     /// `--pad`: what the guest's gamepad is this run (instead of Settings > Controller).
-    var padType: LauncherSettings.PadType?
+    var padType: PadKind?
     var krunLogLevel: UInt32 = 2
     var selftestDisplay = false
     var selftestOut: String?
@@ -386,7 +386,7 @@ struct Options {
 
     /// Command line + saved settings (+ app bundle resources): what this boot runs with, and which
     /// settings keys the command line overrides.
-    static func resolve(_ argv: [String], settings: LauncherSettings) throws -> (Options, [LauncherSettings.Key: String]) {
+    static func resolve(_ argv: [String], settings: SettingsSnapshot) throws -> (Options, [SettingsKey: String]) {
         var o = try parse(argv)
         var overrides = o.applySettings(settings)
         if !o.isSelftest, let reason = o.vulkanDriver.unavailableReason {
@@ -396,7 +396,7 @@ struct Options {
             log("gpu: \(o.vulkanDriver.name) \(reason); using MoltenVK")
             o.vulkanDriver = .moltenvk
         }
-        if !o.isSelftest, let lib = o.wmtrLibrary, let reason = LauncherSettings.Wmtr.unavailableReason(lib) {
+        if !o.isSelftest, let lib = o.wmtrLibrary, let reason = WmtrConfig.unavailableReason(lib) {
             guard !o.explicit.contains("--wmtr-lib") else { throw OptionError("--wmtr-lib: \(reason)") }
             log("gpu: wmtr: \(reason); the guest gets no wmtr context type")
             o.wmtrLibrary = nil
@@ -434,8 +434,8 @@ struct Options {
     }
 
     /// Fill every value the command line did not set from the saved settings.
-    mutating func applySettings(_ s: LauncherSettings) -> [LauncherSettings.Key: String] {
-        var ov: [LauncherSettings.Key: String] = [:]
+    mutating func applySettings(_ s: SettingsSnapshot) -> [SettingsKey: String] {
+        var ov: [SettingsKey: String] = [:]
         applySizing(s, to: &ov)
         applyAccess(s, to: &ov)
         applySession(s, to: &ov)
@@ -448,7 +448,7 @@ struct Options {
     private func given(_ flag: String) -> Bool { explicit.contains(flag) }
 
     /// CPUs and memory: a flag wins, else the saved value, else the machine's own sizing.
-    private mutating func applySizing(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
+    private mutating func applySizing(_ s: SettingsSnapshot, to ov: inout [SettingsKey: String]) {
         if given("--cpus") {
             ov[.cpus] = "--cpus \(cpus)"
             cpusSource = .flag
@@ -472,7 +472,7 @@ struct Options {
     }
 
     /// SSH, network and LAN remote play.
-    private mutating func applyAccess(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
+    private mutating func applyAccess(_ s: SettingsSnapshot, to ov: inout [SettingsKey: String]) {
         if given("--no-ssh") {
             ov[.sshEnabled] = "--no-ssh"
             ov[.sshPort] = "--no-ssh"
@@ -489,7 +489,7 @@ struct Options {
     }
 
     /// Clock, Steam client, GPU backend and audio.
-    private mutating func applySession(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
+    private mutating func applySession(_ s: SettingsSnapshot, to ov: inout [SettingsKey: String]) {
         macTime = s.followMacTime
         if given("--steam-client") { ov[.steamClient] = "--steam-client \(steamClient.rawValue)" } else { steamClient = s.steamClient }
         if given("--vulkan-driver") { ov[.vulkanDriver] = "--vulkan-driver \(vulkanDriver.rawValue)" } else { vulkanDriver = s.vulkanDriver }
@@ -498,13 +498,13 @@ struct Options {
             ov[.wmtr] = flag
             ov[.wmtrLibrary] = flag
         } else {
-            wmtrLibrary = s.wmtr ? LauncherSettings.Wmtr.path(for: s.wmtrLibrary) : nil
+            wmtrLibrary = s.wmtr ? WmtrConfig.path(for: s.wmtrLibrary) : nil
         }
         if given("--no-sound") { ov[.soundEnabled] = "--no-sound" } else { sound = s.soundEnabled }
     }
 
     /// Shared folder, its mount point and whether the Steam library lives there.
-    private mutating func applySharing(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
+    private mutating func applySharing(_ s: SettingsSnapshot, to ov: inout [SettingsKey: String]) {
         if given("--share") || given("--no-share") {
             ov[.sharedFolder] = share.map { "--share \($0)" } ?? "--no-share"
         } else {
@@ -532,7 +532,7 @@ struct Options {
     }
 
     /// Gamepad, refresh rate, guest display size and DPI.
-    private mutating func applyInputAndDisplay(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
+    private mutating func applyInputAndDisplay(_ s: SettingsSnapshot, to ov: inout [SettingsKey: String]) {
         if given("--no-gamepad") { ov[.virtualPad] = "--no-gamepad" }
         if let padType { ov[.padType] = "--pad \(padType.rawValue)" }
         if given("--refresh") { ov[.refreshRate] = "--refresh \(refreshRate)" } else { refreshRate = min(240, max(24, s.refreshRate)) }
@@ -542,7 +542,7 @@ struct Options {
             ov[.windowSizePreset] = ov[.windowWidth]
         } else {
             // "Fit to screen" is re-evaluated at every start (the screen may have changed).
-            let (w, h) = s.windowSizePreset == LauncherSettings.fitPreset && !headless
+            let (w, h) = s.windowSizePreset == WindowSizePreset.fit && !headless
                 ? WindowController.fitToScreenSize() : (s.windowWidth, s.windowHeight)
             displayWidth = min(Geometry.maxDisplaySide & ~1, max(Geometry.minGuestWidth, w & ~1))
             displayHeight = min(Geometry.maxDisplaySide & ~1, max(Geometry.minGuestHeight, h & ~1))
@@ -552,7 +552,7 @@ struct Options {
         }
         if given("--dpi") || given("--display-mm") {
             let flag = displayMM.map { "--display-mm \($0.0)x\($0.1)" } ?? "--dpi \(dpi ?? 0)"
-            for k in [LauncherSettings.Key.dpiSource, .fixedDPI, .fixedWidthMM, .fixedHeightMM] { ov[k] = flag }
+            for k in [SettingsKey.dpiSource, .fixedDPI, .fixedWidthMM, .fixedHeightMM] { ov[k] = flag }
         } else {
             switch s.dpiSource {
             case .auto: break
@@ -563,7 +563,7 @@ struct Options {
     }
 
     /// Perf counters, fullscreen, crash reports and the first disk (the rest come from `resolve`).
-    private mutating func applyExtras(_ s: LauncherSettings, to ov: inout [LauncherSettings.Key: String]) {
+    private mutating func applyExtras(_ s: SettingsSnapshot, to ov: inout [SettingsKey: String]) {
         if perfStats { ov[.perfStats] = explicit.contains("--perf-stats") ? "--perf-stats" : "STEAMAC_PERF_STATS=1" }
         else { perfStats = s.perfStats }
         fullscreen = s.openFullscreen
