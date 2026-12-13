@@ -49,6 +49,11 @@ jobs:
 
       # 后面的步骤用 if: always() 继续跑：SwiftLint 红了也要看到类型检查的结果，
       # job 的结论仍是失败。
+      # 模型层边界：这七个文件必须能单独编译（不碰 AppKit / libkrun / 设置模型）。
+      - name: Model layer boundary
+        if: always()
+        run: ./scripts/check-model-layer.sh
+
       - name: Fetch C dependency sources
         if: always()
         run: |

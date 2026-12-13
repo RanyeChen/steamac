@@ -388,7 +388,7 @@ struct Options {
     /// settings keys the command line overrides.
     static func resolve(_ argv: [String], settings: SettingsSnapshot, screen: ScreenMetrics) throws -> (Options, [SettingsKey: String]) {
         var o = try parse(argv)
-        var overrides = o.applySettings(settings, screen: screen)
+        let overrides = o.applySettings(settings, screen: screen)
         if !o.isSelftest, let reason = o.vulkanDriver.unavailableReason {
             guard !o.explicit.contains("--vulkan-driver") else {
                 throw OptionError("--vulkan-driver \(o.vulkanDriver.rawValue): \(o.vulkanDriver.name) \(reason)")
