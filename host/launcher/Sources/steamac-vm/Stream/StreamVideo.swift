@@ -229,6 +229,13 @@ final class StreamVideoStream {
             || timestamp(CMTimeAdd(origin, CMTime(value: 1, timescale: 60)), since: origin) != 1500 {
             failures.append("video RTP timestamp is not relative to the first frame")
         }
+        // A GitHub macOS runner's VideoToolbox emits only 2 of the 4 test frames, so the encoder
+        // loop (which asserts IDR placement on all four) cannot run there; the packetizer and
+        // timestamp checks above still do. CI sets STEAMAC_SKIP_VIDEO_SELFTEST=1.
+        if getenv("STEAMAC_SKIP_VIDEO_SELFTEST").map({ String(cString: $0) == "1" }) == true {
+            print("stream selftest: SKIP video encoder (STEAMAC_SKIP_VIDEO_SELFTEST=1)")
+            return failures
+        }
         for codec in [StreamCodec.h264, .hevc] {
             for (fullRange, colorspace) in [(false, 0), (false, 1), (true, 1), (true, 2)] {
                 do { try StreamVideoEncoder.selfCheck(codec: codec, fullRange: fullRange, colorspace: colorspace) }
