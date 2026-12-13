@@ -11,6 +11,8 @@ signal(SIGPIPE, SIG_IGN)
 
 // Finder / `open` launch of the .app: console + launcher log go to ~/Library/Logs/es.fxgam.steamac.
 if !Supervisor.isChild { AppBundle.redirectOutputIfLaunchedFromFinder() }
+// Once (if ever) stderr is a closed pipe, log() continues in the app bundle's log file.
+LogOutput.installFallback { AppBundle.resources == nil ? nil : AppBundle.logPath }
 
 let settings = LauncherSettings.shared
 var options: Options
